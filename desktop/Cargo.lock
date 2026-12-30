@@ -1016,6 +1016,7 @@ dependencies = [
  "tokio",
  "tray-icon",
  "wayland-client",
+ "windows 0.62.2",
  "windows-sys 0.60.2",
 ]
 

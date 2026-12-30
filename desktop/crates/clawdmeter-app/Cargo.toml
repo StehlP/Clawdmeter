@@ -52,6 +52,15 @@ windows-sys = { version = "0.60", features = [
     "Win32_System_Registry",
     "Win32_System_Threading",
 ] }
+# Reads which app shows a notification, for the Claude app's finished replies
+# (claude_app). The version btleplug already uses.
+windows = { version = "0.62.2", features = [
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+    "UI_Notifications",
+    "UI_Notifications_Management",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tray-icon = { version = "0.26", default-features = false }

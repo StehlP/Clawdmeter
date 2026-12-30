@@ -32,6 +32,9 @@ pub const ATTENTION_MAX_AGE: Duration = Duration::from_secs(60);
 pub const ALERT_TTL: Duration = Duration::from_secs(2 * 60);
 /// The test alert ends sooner: nothing ever clears its session.
 pub const TEST_ALERT_TTL: Duration = Duration::from_secs(30);
+/// A "done" alert stays up at least this long when the Claude window is in
+/// front, so its chime is heard.
+pub const SEEN_AFTER: Duration = Duration::from_secs(5);
 /// The session id of the Hooks page's test alert.
 pub const TEST_SESSION: &str = "clawdmeter-test";
 /// Device fonts are ASCII and the status line holds this many characters.
@@ -51,6 +54,9 @@ pub enum AlertKind {
     /// An MCP server asks for input (`elicitation_dialog`) or to open a page
     /// (`elicitation_url_dialog`).
     Elicitation,
+    /// Claude finished: a session's turn (`Stop`), or a reply in the Claude
+    /// app. Raised by the daemon, never by the hook's attention file.
+    Done,
     /// Any other notification type that may need the user; follows
     /// [`AlertKind::Permission`].
     Other,
@@ -64,6 +70,7 @@ impl AlertKind {
             AlertKind::Question => "question",
             AlertKind::Idle => "idle",
             AlertKind::Elicitation => "elicitation",
+            AlertKind::Done => "done",
             AlertKind::Other => "other",
         }
     }
@@ -76,6 +83,7 @@ impl AlertKind {
             Some("question") => AlertKind::Question,
             Some("idle") => AlertKind::Idle,
             Some("elicitation") => AlertKind::Elicitation,
+            Some("done") => AlertKind::Done,
             Some(_) => AlertKind::Other,
         }
     }
@@ -111,6 +119,7 @@ impl AlertKind {
             AlertKind::Permission => "Permission needed!",
             AlertKind::Idle => "Waiting for you!",
             AlertKind::Elicitation => "MCP request!",
+            AlertKind::Done => "Claude is done!",
             AlertKind::Other => "Check Claude Code",
         }
     }
@@ -253,10 +262,19 @@ impl AttentionState {
     /// Returns whether a new alert went up (and is still up after the clears).
     pub fn ingest(&mut self, new_alert: Option<Alert>, clears: &HashMap<String, SystemTime>) -> bool {
         let mut raised = false;
+        // A finished turn never covers a session that waits for an answer.
+        let new_alert = new_alert.filter(|a| {
+            a.kind != AlertKind::Done
+                || self.alert.as_ref().is_none_or(|cur| matches!(cur.kind, AlertKind::Done | AlertKind::Idle))
+        });
         if let Some(a) = new_alert {
             let repeat = self.alert.as_ref().is_some_and(|cur| {
                 // A kind that says what is needed replaces one that doesn't.
-                let clearer = cur.kind == AlertKind::Other && a.kind != AlertKind::Other;
+                let clearer = match cur.kind {
+                    AlertKind::Other => a.kind != AlertKind::Other,
+                    AlertKind::Done => !matches!(a.kind, AlertKind::Done | AlertKind::Idle),
+                    _ => false,
+                };
                 !cur.session.is_empty() && cur.session == a.session && !clearer
             });
             if !repeat {
@@ -289,10 +307,38 @@ impl AttentionState {
         if now.duration_since(cur.at).unwrap_or_default() < ttl {
             return false;
         }
+        self.end();
+        true
+    }
+
+    /// The user is looking at the Claude app: end a "done" or idle alert that
+    /// has been up for [`SEEN_AFTER`]. Returns whether it ended.
+    pub fn seen(&mut self, now: SystemTime) -> bool {
+        let up = self.alert.as_ref().is_some_and(|cur| {
+            matches!(cur.kind, AlertKind::Done | AlertKind::Idle)
+                && now.duration_since(cur.at).unwrap_or_default() >= SEEN_AFTER
+        });
+        if up {
+            self.end();
+        }
+        up
+    }
+
+    /// `session` got a new prompt: its "done" alert is over. Returns whether
+    /// it ended.
+    pub fn prompted(&mut self, session: &str) -> bool {
+        let up = self.alert.as_ref().is_some_and(|cur| cur.kind == AlertKind::Done && cur.session == session);
+        if up {
+            self.end();
+        }
+        up
+    }
+
+    /// End the alert; a shown one gets a clear so the device drops it too.
+    fn end(&mut self) {
         self.clear_unsent = self.shown;
         self.alert = None;
         self.alert_unsent = false;
-        true
     }
 
     /// The device ended the alert itself: forget it without sending a clear.

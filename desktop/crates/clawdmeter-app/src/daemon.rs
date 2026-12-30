@@ -18,7 +18,7 @@ use clawdmeter_core::attention::AttentionInbox;
 use clawdmeter_core::backoff;
 use clawdmeter_core::codex::{self, CodexCache};
 use clawdmeter_core::engine::PollPlan;
-use clawdmeter_core::events::EventTail;
+use clawdmeter_core::events::{EventTail, HookKind};
 use clawdmeter_core::platform::AppearanceWatch;
 use clawdmeter_core::probe;
 use clawdmeter_core::usage;
@@ -26,6 +26,8 @@ use clawdmeter_core::{unix_now, Engine, EngineStatus, HostClock, Paths, Settings
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
+
+use crate::claude_app::{ClaudeAppEvent, ClaudeAppWatch};
 
 /// Loop tick: events reach the device within about this long.
 const TICK: Duration = Duration::from_millis(500);
@@ -495,6 +497,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     let appearance = AppearanceWatch::spawn();
     let mut shown_appearance = None;
     let inbox = AttentionInbox::new(&paths.state_dir);
+    let claude_app = ClaudeAppWatch::spawn();
     let (mut tail, seed) = EventTail::open(paths.events_log());
     engine.seed_events(&seed);
     engine.set_hooks_installed(tail.exists());
@@ -616,6 +619,18 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         for ev in tail.poll() {
             log::debug!("hook {:?} {}", ev.kind, ev.session);
             engine.on_hook_event(&ev, now);
+            if ev.kind == HookKind::Stop && now - ev.ts < 60 {
+                engine.on_turn_done(&ev.session, SystemTime::now());
+            }
+        }
+        claude_app.set_enabled(engine.settings().alert_on.done);
+        for ev in claude_app.poll() {
+            match ev {
+                ClaudeAppEvent::Notified => engine.on_app_notification(SystemTime::now()),
+                ClaudeAppEvent::InFront => {
+                    engine.on_app_in_front(SystemTime::now());
+                }
+            }
         }
         engine.set_hooks_installed(tail.exists());
         let alert = inbox.take_alert(SystemTime::now());

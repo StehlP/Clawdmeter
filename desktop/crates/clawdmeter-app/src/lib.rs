@@ -12,6 +12,7 @@
 pub mod art;
 pub mod boards;
 pub mod chime;
+pub mod claude_app;
 pub mod daemon;
 pub mod diff;
 pub mod errors;

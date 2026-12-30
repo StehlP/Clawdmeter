@@ -2,13 +2,13 @@
 //! to the device. The runtime (app crate) feeds it events, poll results and
 //! the clock, and performs the writes it asks for.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, TimeZone, Utc};
 
-use crate::attention::{Alert, AttentionState};
+use crate::attention::{Alert, AlertKind, AttentionState};
 use crate::backoff::SavedBlock;
 use crate::cadence::{heartbeat_due, AccountClock, Cadence, PollReason, Scheduler};
 use crate::config::{ButtonAction, ClockMode, DisplaySleep, Palette, QuietHours, ResetTime, Rotation, Settings};
@@ -20,6 +20,9 @@ use crate::rate::{Mood, RateTracker};
 use crate::selector::PlanSelector;
 use crate::usage::{AccountState, Provider, UsageError, UsageReading, STALE_AFTER_MISSES};
 
+/// A Claude app notification this soon after an alert is about the same thing
+/// (Claude Code in the app runs the hooks and notifies too).
+const APP_NOTIFICATION_GAP: Duration = Duration::from_secs(15);
 /// `a` changes are sent at most this often (s).
 pub const ACTIVITY_MIN_INTERVAL: i64 = 5;
 /// `e`/`es` ride along for this long after the event (s), so a device that
@@ -252,6 +255,11 @@ pub struct Engine {
     missing_folders: Vec<PathBuf>,
     /// A new alert should chime on this computer (`desktop_chime`).
     desktop_chime_due: bool,
+    /// Sessions whose finished turn alerted, until their next prompt: the
+    /// idle reminder a minute later would only repeat it.
+    announced: HashSet<String>,
+    /// When the last alert came in.
+    last_alert_at: Option<SystemTime>,
 }
 
 /// A Codex account that can't be read until its sign-in is renewed: no
@@ -316,6 +324,8 @@ impl Engine {
             claude_found: true,
             missing_folders: Vec::new(),
             desktop_chime_due: false,
+            announced: HashSet::new(),
+            last_alert_at: None,
         }
     }
 
@@ -406,6 +416,10 @@ impl Engine {
         }
         match self.activity.ingest(ev) {
             Signal::Prompt { .. } => {
+                self.announced.remove(&ev.session);
+                if self.attention.prompted(&ev.session) {
+                    self.desktop_chime_due = false;
+                }
                 self.scheduler.on_prompt(now);
                 self.last_event_ts = Some(now);
             }
@@ -421,10 +435,45 @@ impl Engine {
     /// Alerts of a kind the user turned off (`alert_on`) are dropped here,
     /// so neither the device nor the tray sees them.
     pub fn on_attention(&mut self, alert: Option<Alert>, clears: &HashMap<String, SystemTime>) {
-        let alert = alert.filter(|a| self.settings.alert_on.allows(a.kind));
+        let alert = alert
+            .filter(|a| self.settings.alert_on.allows(a.kind))
+            .filter(|a| a.kind != AlertKind::Idle || !self.announced.contains(&a.session));
+        if let Some(a) = &alert {
+            self.last_alert_at = Some(a.at);
+        }
         if self.attention.ingest(alert, clears) && self.settings.desktop_chime {
             self.desktop_chime_due = true;
         }
+    }
+
+    /// A session's turn ended (`Stop`): alert when `alert_on` has `done`.
+    pub fn on_turn_done(&mut self, session: &str, at: SystemTime) {
+        if !self.settings.alert_on.done {
+            return;
+        }
+        self.announced.insert(session.to_owned());
+        self.done_alert(session.to_owned(), at);
+    }
+
+    /// The Claude app showed a notification: a reply in a chat is ready.
+    /// Ignored right after another alert, which it only repeats.
+    pub fn on_app_notification(&mut self, at: SystemTime) {
+        let repeat =
+            self.last_alert_at.is_some_and(|t| at.duration_since(t).unwrap_or_default() < APP_NOTIFICATION_GAP);
+        if self.settings.alert_on.done && !repeat {
+            let ms = at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+            self.done_alert(format!("claude-app-{ms}"), at);
+        }
+    }
+
+    fn done_alert(&mut self, session: String, at: SystemTime) {
+        let alert = Alert { message: String::new(), session, kind: AlertKind::Done, at };
+        self.on_attention(Some(alert), &HashMap::new());
+    }
+
+    /// The Claude app's window is in front: a "done" alert has been seen.
+    pub fn on_app_in_front(&mut self, now: SystemTime) -> bool {
+        self.attention.seen(now)
     }
 
     /// A new alert went up since the last call and `desktop_chime` is on:
@@ -1183,13 +1232,11 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::attention::AlertKind;
     use crate::config::{ConfigFile, Settings};
     use crate::events::HookKind;
     use crate::paths::Paths;
     use crate::usage::Window;
     use std::path::Path;
-    use std::time::Duration;
 
     const T0: i64 = 1_760_000_000;
 
@@ -1477,6 +1524,60 @@ mod tests {
         // The test alert chimes, so the setting can be tried.
         e.on_attention(Some(alert(crate::attention::TEST_SESSION, AlertKind::Permission)), &HashMap::new());
         assert!(e.take_desktop_chime());
+    }
+
+    #[test]
+    fn finished_turns_alert_when_asked_to() {
+        let at = SystemTime::now();
+        let secs = Duration::from_secs;
+        let idle = |s: &str, at| Alert { message: String::new(), session: s.into(), kind: AlertKind::Idle, at };
+        let mut e = Engine::new(settings(""));
+        e.on_turn_done("a", at);
+        e.on_app_notification(at);
+        assert!(!e.status(T0).attention, "off by default");
+
+        let mut e = Engine::new(settings("alert_chime = on\ndesktop_chime = on\nalert_on = question, idle, done\n"));
+        e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
+        write(&mut e, T0).unwrap();
+        e.on_turn_done("a", at);
+        assert!(e.take_desktop_chime());
+        let w = write(&mut e, T0 + 2).unwrap();
+        assert_eq!((w.payload.b, w.payload.m.as_deref()), (Some(1), Some("Claude is done!")));
+        // The app's own notification of that turn is the same news.
+        e.on_app_notification(at + secs(2));
+        assert!(!e.take_desktop_chime());
+        // Looking at the app ends it, but not before the chime is out.
+        assert!(!e.on_app_in_front(at + secs(1)));
+        assert!(e.on_app_in_front(at + secs(6)));
+        assert_eq!(write(&mut e, T0 + 7).unwrap().payload.x, Some(1));
+        // The idle reminder a minute later repeats it; after a prompt it doesn't.
+        e.on_attention(Some(idle("a", at + secs(60))), &HashMap::new());
+        assert!(!e.status(T0).attention);
+        e.on_hook_event(&HookEvent { session: "a".into(), ..ev(T0 + 70, "UserPromptSubmit") }, T0 + 70);
+        e.on_attention(Some(idle("a", at + secs(130))), &HashMap::new());
+        assert!(e.status(T0).attention);
+    }
+
+    #[test]
+    fn done_alerts_yield_to_questions_and_end_with_a_prompt() {
+        let at = SystemTime::now();
+        let question = |s: &str| Alert { message: String::new(), session: s.into(), kind: AlertKind::Question, at };
+        let mut e = Engine::new(settings("desktop_chime = on\nalert_on = question, done\n"));
+        // A chat reply in the Claude app.
+        e.on_app_notification(at);
+        assert!(e.take_desktop_chime());
+        // A question takes over, and a finished turn elsewhere doesn't cover it.
+        e.on_attention(Some(question("b")), &HashMap::new());
+        assert!(e.take_desktop_chime());
+        e.on_turn_done("c", at + Duration::from_secs(20));
+        assert!(!e.take_desktop_chime());
+        assert!(!e.on_app_in_front(at + Duration::from_secs(30)), "still needs an answer");
+
+        // A queued prompt starts the next turn in the same tick: no news.
+        let mut e = Engine::new(settings("desktop_chime = on\nalert_on = done\n"));
+        e.on_turn_done("a", at);
+        e.on_hook_event(&HookEvent { session: "a".into(), ..ev(T0, "UserPromptSubmit") }, T0);
+        assert!(!e.status(T0).attention && !e.take_desktop_chime());
     }
 
     #[test]

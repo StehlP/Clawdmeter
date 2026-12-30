@@ -1,0 +1,80 @@
+name: Windows app
+
+# This fork's own build: tests the desktop app and makes the Windows
+# installer (.msi) as a downloadable artifact. Nothing is published.
+
+on:
+  push:
+    branches: [chime-quand-fini]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The official version this is based on: a later one is still announced.
+  VERSION: "3.0.0"
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/linux-desktop-deps
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: desktop
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - working-directory: desktop
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: desktop
+      - working-directory: desktop
+        run: |
+          export CLAWDMETER_VERSION="$VERSION"
+          cargo build --release --locked -p clawdmeter-app --target x86_64-pc-windows-msvc
+          target/x86_64-pc-windows-msvc/release/clawdmeter.exe --version
+      - name: Installer
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          mkdir -p dist
+          wix="$(cygpath -u "$RUNNER_TEMP")/wix"
+          dotnet tool install wix --version 5.0.2 --tool-path "$wix"
+          "$wix/wix" extension add -g WixToolset.Util.wixext/5.0.2
+          "$wix/wix" build tools/packaging/wix/clawdmeter.wxs -arch x64 \
+            -d "Version=$VERSION" \
+            -d "Exe=desktop/target/x86_64-pc-windows-msvc/release/clawdmeter.exe" \
+            -d "Icon=tools/packaging/icons/clawdmeter.ico" \
+            -ext WixToolset.Util.wixext \
+            -o "dist/clawdmeter-chime-windows-x86_64.msi"
+          rm -f dist/*.wixpdb
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clawdmeter-windows
+          path: dist/
+          if-no-files-found: error
