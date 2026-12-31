@@ -540,6 +540,11 @@ runs or shows (bar the Accounts page's trial note).
   every 5 s, not every tick. The demo's `--app-update`
   shows each download state with made-up notes (`linux`, `linux-menu`: the
   Linux menu closed or open); clicking Download there fetches for real.
+- The Flash page names the firmware it will install and where it's from
+  (`source_row`): the latest GitHub release, or a release folder picked with
+  "Choose a file…" (its `manifest-v3.json`, or any `.bin` beside it), with
+  "Use GitHub" to go back. A picked folder is "up to date" only when the
+  version matches exactly, build metadata included (`same_build`).
 - Bluetooth updates on the Flash page: with a connected board whose INFO
   says it takes updates (`StatusSnapshot::device_ota`) and an image for its
   env, the Connect step leads with "Update over Bluetooth" ("Update your

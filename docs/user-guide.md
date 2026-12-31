@@ -182,6 +182,10 @@ screen, checks the firmware, and restarts into it; the app then confirms the
 new version once the board reconnects. Expect a minute or a few, depending
 on the computer's Bluetooth. Pairing and settings are kept.
 
+- To install another firmware than the latest release, choose **Choose a
+  file…** on the Flash page and pick the `manifest-v3.json` (or any `.bin`)
+  in its folder, over USB or Bluetooth. **Use GitHub** goes back to the
+  latest release.
 - The **Device** page shows **Updates over Bluetooth** next to the
   connection for a board that takes them; its **Update firmware** button
   opens Flash.

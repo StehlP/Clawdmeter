@@ -78,8 +78,11 @@ impl Source {
     }
 }
 
-/// Read a local release folder's manifest-v3.json.
+/// Read a local release folder's manifest-v3.json. `path` is that file, or
+/// one of the .bin files beside it.
 fn load_local(path: &std::path::Path, app_version: &str) -> Result<Source, (String, bool)> {
+    let bin = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bin"));
+    let path = &if bin { path.with_file_name("manifest-v3.json") } else { path.to_path_buf() };
     std::fs::read_to_string(path)
         .map_err(|e| format!("Couldn't open {}. {}", path.display(), crate::errors::io_message(&e)))
         .and_then(|s| {
@@ -215,6 +218,8 @@ pub struct FlasherView {
     details: bool,
     /// `None` while checking; `Err((message, no_release_yet))`.
     source: Option<Result<Source, (String, bool)>>,
+    /// Counts changes of source, so a check begun for another one is dropped.
+    source_rev: u32,
     /// Some from explicitly entering the USB adapter chooser until restart.
     custom_ports: Option<Vec<String>>,
     choosing_controller: bool,
@@ -339,6 +344,7 @@ impl FlasherView {
             shop: false,
             details: false,
             source: None,
+            source_rev: 0,
             custom_ports: None,
             choosing_controller: false,
             direct_ports: false,
@@ -474,12 +480,18 @@ impl FlasherView {
         if self.wiring.is_some() || self.pick.as_deref().is_some_and(|p| p != info.env) {
             return false;
         }
+        // A folder picked by hand is up to date only if it's that very build.
+        if matches!(source, Source::Local { .. }) && !same_build(&source.version(), &info.ver) {
+            return false;
+        }
         info.ver.trim_start_matches(['v', 'V']).starts_with(|c: char| c.is_ascii_digit())
             && !clawdmeter_flash::manifest::is_newer(&source.manifest().version, &info.ver)
     }
 
     fn fetch_release(&mut self, cx: &mut Context<Self>) {
         self.source = None;
+        self.source_rev += 1;
+        let rev = self.source_rev;
         let repo = Settings::load(&self.paths)
             .map(|s| s.release_repo)
             .unwrap_or_else(|_| clawdmeter_flash::DEFAULT_RELEASE_REPO.into());
@@ -497,7 +509,10 @@ impl FlasherView {
                     (msg, none_yet)
                 })
             },
-            |v, r, cx| {
+            move |v, r, cx| {
+                if v.source_rev != rev {
+                    return;
+                }
                 if let Ok(rel) = &r {
                     let _ = std::fs::create_dir_all(&v.paths.cache_dir);
                     let _ = std::fs::write(ipc::latest_release_file(&v.paths), &rel.manifest.version);
@@ -520,18 +535,75 @@ impl FlasherView {
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(mut paths))) = rx.await {
                 let Some(path) = paths.pop() else { return };
-                let _ = this.update(cx, |v, cx| {
-                    v.source = Some(load_local(&path, release::installer_version()));
-                    v.error = None;
-                    if v.port.is_some() && !v.probing {
-                        v.step = Step::Identify;
-                        v.identify(cx);
-                    }
-                    cx.notify();
-                });
+                let _ = this.update(cx, |v, cx| v.use_local(&path, cx));
             }
         })
         .detach();
+    }
+
+    /// Install from the release folder `path` is in, instead of GitHub.
+    fn use_local(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        // The page may have moved on while the file dialog was open.
+        if !matches!(self.step, Step::Connect | Step::Identify) {
+            return;
+        }
+        self.source = Some(load_local(path, release::installer_version()));
+        self.source_rev += 1;
+        self.error = None;
+        if self.port.is_some() && !self.probing {
+            self.step = Step::Identify;
+            self.identify(cx);
+        }
+        cx.notify();
+    }
+
+    /// Back to the latest release on GitHub.
+    fn use_github(&mut self, cx: &mut Context<Self>) {
+        self.error = None;
+        // Identified against the folder: done again once the release is in.
+        self.candidates.clear();
+        self.pick = None;
+        self.info = None;
+        self.fetch_release(cx);
+        cx.notify();
+    }
+
+    /// Which firmware is about to be installed, and the way to another one.
+    fn source_row(&self, t: &Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let source = self.source.as_ref()?.as_ref().ok()?;
+        if self.mode != FlashMode::Page {
+            return None;
+        }
+        let local = matches!(source, Source::Local { .. });
+        let link = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex_shrink_0()
+                .text_color(t.accent)
+                .cursor_pointer()
+                .hover(|s| s.text_color(t.focus))
+                .child(label)
+        };
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(10.))
+                .gap_y(px(4.))
+                .text_size(px(13.))
+                .text_color(t.dim)
+                .child(div().min_w_0().child(format!(
+                    "Firmware: {} from {}",
+                    source.version(),
+                    source.label(&self.paths.home)
+                )))
+                .child(link("choose-file", "Choose a file…").on_click(cx.listener(|v, _, _, cx| v.open_local(cx))))
+                .when(local, |d| {
+                    d.child(link("use-github", "Use GitHub").on_click(cx.listener(|v, _, _, cx| v.use_github(cx))))
+                }),
+        )
     }
 
     /// How the image goes to the board.
@@ -667,6 +739,7 @@ impl FlasherView {
         type Found = (Option<FirmwareInfo>, Option<ChipInfo>, Identification, Option<String>);
         let Some(port) = self.port.clone() else { return };
         let Some(Ok(source)) = self.source.clone() else { return };
+        let rev = self.source_rev;
         self.probing = true;
         self.wiring = None;
         let selected_port = port.clone();
@@ -712,6 +785,11 @@ impl FlasherView {
             move |v, r, cx| {
                 v.probing = false;
                 if v.step != Step::Identify || v.port.as_ref() != Some(&selected_port) {
+                    return;
+                }
+                if v.source_rev != rev {
+                    // Other firmware was chosen meanwhile.
+                    v.identify(cx);
                     return;
                 }
                 match r {
@@ -1270,6 +1348,9 @@ impl FlasherView {
                     }))
                     .child(if shop_open { "Hide supported boards" } else { "View supported boards" }),
             );
+        if let Some(row) = self.source_row(t, cx) {
+            d = d.child(row.justify_center());
+        }
         d = d.child(self.port_link(t, cx)).child(self.custom_link(t, cx, false));
         if shop_open {
             d = d.child(div().pt(px(4.)).child(shop(t)));
@@ -1316,6 +1397,11 @@ impl FlasherView {
                     "{name} is connected over Bluetooth and runs {have}. {latest} can be installed without a cable."
                 ),
                 Some((format!("Update to {latest}"), ButtonKind::Primary)),
+            ),
+            // The same release built differently (`+custom.1`, `+custom.2`).
+            Offer::Reinstall if !same_build(&latest, &have) => (
+                format!("{name} is connected over Bluetooth and runs {have}. {latest} can replace it without a cable."),
+                Some((format!("Install {latest}"), ButtonKind::Small)),
             ),
             Offer::Reinstall => (
                 format!("{name} is connected over Bluetooth and already runs {have}."),
@@ -1555,6 +1641,9 @@ impl FlasherView {
             if self.can_wire() || unfolded || more == 0 {
                 d = d.child(self.custom_link(t, cx, false));
             }
+        }
+        if let Some(row) = self.source_row(t, cx) {
+            d = d.child(row);
         }
         // In setup, an up-to-date board moves straight on; flashing it again
         // stays possible.
@@ -1938,6 +2027,12 @@ enum Offer {
     Local,
 }
 
+/// The very same version, build metadata (`+custom.2`) included.
+fn same_build(a: &str, b: &str) -> bool {
+    let bare = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_owned();
+    bare(a) == bare(b)
+}
+
 fn release_offer(latest: &str, have: &str) -> Offer {
     use clawdmeter_flash::manifest::is_newer;
     if !have.trim_start_matches(['v', 'V']).starts_with(|c: char| c.is_ascii_digit()) {
@@ -2129,6 +2224,59 @@ pub(crate) mod tests {
         b.usb.as_mut().unwrap()[1].sha256 = release::sha256_hex(&other);
         assert!(matches!(load(&catalog), Err(release::ReleaseError::Manifest(_))));
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    /// Another folder can be chosen whatever the page shows, by any file in
+    /// it, and only the very same build counts as up to date.
+    #[gpui::test]
+    fn another_firmware_folder_can_be_chosen(cx: &mut TestAppContext) {
+        let (first, paths) = release_dir("source-a");
+        let (second, _) = release_dir("source-b");
+        let set_version = |path: &std::path::Path, version: &str| {
+            std::fs::write(path, std::fs::read_to_string(path).unwrap().replace("v3.0.0", version)).unwrap();
+            for file in std::fs::read_dir(path.parent().unwrap()).unwrap().map(|f| f.unwrap().path()) {
+                let name = file.file_name().unwrap().to_str().unwrap().replace("v3.0.0", version);
+                std::fs::rename(&file, file.with_file_name(name)).unwrap();
+            }
+        };
+        set_version(&first, "v3.0.0+custom");
+        set_version(&second, "v3.0.0+custom.2");
+        let hw = Arc::new(FakeBoard::default());
+        *hw.reports.lock().unwrap() = Some(FirmwareInfo {
+            env: "waveshare_amoled_216".into(),
+            ver: "v3.0.0+custom".into(),
+            rev: String::new(),
+            link: "ble".into(),
+        });
+        let (view, cx) = cx.add_window_view(move |_, cx| {
+            let mut v = FlasherView::with_hardware(paths, Some(first), hw, cx);
+            v.set_active(true, cx);
+            v
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("choose-file").is_some(), "offered before a board is there");
+        assert!(cx.debug_bounds("use-github").is_some());
+
+        cx.executor().advance_clock(REFRESH * 3);
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| assert!(v.step == Step::Identify && v.up_to_date()));
+        assert!(cx.debug_bounds("choose-file").is_some(), "and once it's identified");
+
+        let bin = second.with_file_name("shared_esp32s3-v3.0.0+custom.2.bin");
+        assert!(bin.exists());
+        view.update(cx, |v, cx| v.use_local(&bin, cx));
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| {
+            assert_eq!(v.source.as_ref().unwrap().as_ref().ok().unwrap().version(), "v3.0.0+custom.2");
+            assert_eq!(v.pick.as_deref(), Some("waveshare_amoled_216"), "identified again");
+            assert!(!v.up_to_date(), "another build of the same release");
+        });
+
+        // Too late once an image is on its way.
+        click(cx, "continue");
+        let gone = second.with_file_name("elsewhere.json");
+        view.update(cx, |v, cx| v.use_local(&gone, cx));
+        view.read_with(cx, |v, _| assert!(v.step == Step::Firmware && matches!(v.source, Some(Ok(_)))));
     }
 
     #[gpui::test]
@@ -2913,6 +3061,9 @@ pub(crate) mod tests {
         assert_eq!(release_offer("v1.10.0", "1.10.0"), Offer::Reinstall);
         assert_eq!(release_offer("v1.10.0", "v1.11.0-rc.1"), Offer::Older);
         assert_eq!(release_offer("v1.10.0", "v1.10.1"), Offer::Older);
+        assert_eq!(release_offer("v3.0.0+custom.2", "v3.0.0+custom"), Offer::Reinstall);
+        assert!(same_build("3.0.0+custom.2", "v3.0.0+custom.2"));
+        assert!(!same_build("v3.0.0+custom.2", "v3.0.0+custom"));
     }
 
     #[test]
