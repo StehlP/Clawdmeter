@@ -68,7 +68,9 @@ jobs:
           wix="$(cygpath -u "$RUNNER_TEMP")/wix"
           dotnet tool install wix --version 5.0.2 --tool-path "$wix"
           "$wix/wix" extension add -g WixToolset.Util.wixext/5.0.2
-          "$wix/wix" build tools/packaging/wix/clawdmeter.wxs -arch x64 \
+          "$wix/wix" extension add -g WixToolset.UI.wixext/5.0.2
+          "$wix/wix" build tools/packaging/wix/{clawdmeter.wxs,finish.wxs,finish.fr-FR.wxl} -arch x64 \
+            -d Finish=1 -culture fr-FR -ext WixToolset.UI.wixext \
             -d "Version=$VERSION" \
             -d "Exe=desktop/target/x86_64-pc-windows-msvc/release/clawdmeter.exe" \
             -d "Icon=tools/packaging/icons/clawdmeter.ico" \

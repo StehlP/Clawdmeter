@@ -25,6 +25,9 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Clawdmeter is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <?ifdef Finish?>
+    <UIRef Id="FinishUI" />   <!-- finish.wxs: an ending screen that opens the app -->
+    <?endif?>
 
     <Icon Id="ClawdmeterIcon" SourceFile="$(var.Icon)" />
     <Property Id="ARPPRODUCTICON" Value="ClawdmeterIcon" />

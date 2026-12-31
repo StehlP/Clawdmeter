@@ -1205,7 +1205,7 @@ fn install_signal_handler() {
 }
 
 /// Run the tray app until Quit (or the window closes, with no tray).
-pub fn run(paths: Paths) -> i32 {
+pub fn run(paths: Paths, open: bool) -> i32 {
     let lock = match ipc::acquire_instance_lock(&paths) {
         Ok(Some(f)) => Some(f),
         Ok(None) => {
@@ -1221,10 +1221,10 @@ pub fn run(paths: Paths) -> i32 {
             None
         }
     };
-    run_locked(paths, lock)
+    run_locked(paths, lock, open)
 }
 
-fn run_locked(paths: Paths, _lock: Option<std::fs::File>) -> i32 {
+fn run_locked(paths: Paths, _lock: Option<std::fs::File>, open: bool) -> i32 {
     log::info!("=== Clawdmeter {} ===", crate::version());
     // An AppImage renews the binary copy its hooks run (see launch::hook_binary).
     if std::env::var_os("APPIMAGE").is_some() {
@@ -1277,10 +1277,11 @@ fn run_locked(paths: Paths, _lock: Option<std::fs::File>) -> i32 {
         settings_at: unix_now(),
         device_paths: Vec::new(),
     };
-    // First run opens the setup wizard; without a tray the window is the app.
+    // First run opens the setup wizard; without a tray the window is the app,
+    // and `--open` asks for it.
     if crate::onboarding::needed(&app.paths) {
         app.open(Page::Setup);
-    } else if !use_tray {
+    } else if open || !use_tray {
         app.open(Page::Overview);
     }
     let app = std::rc::Rc::new(std::cell::RefCell::new(Some(app)));

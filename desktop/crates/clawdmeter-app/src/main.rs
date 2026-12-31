@@ -2,6 +2,7 @@
 //!
 //! - no arguments: the tray app (daemon + tray icon; the app window runs as
 //!   a `--window` child process).
+//! - `--open`: the same, with its window open (the installer's last screen).
 //! - `--daemon`: headless (no window, no tray) for servers and CI.
 //! - `--window [PAGE]`: the app window (one per user; a second call switches
 //!   the open one to PAGE).
@@ -25,6 +26,7 @@ With no options, runs the tray app: usage updates plus a tray icon (or the app
 window on desktops without a tray).
 
 OPTIONS:
+    --open            Run the tray app and open its window
     --daemon          Run headless: poll usage, follow hooks, send updates over Bluetooth LE
     --window [PAGE]   Open the app window on a page: overview (default), device,
                       flash, accounts, hooks, settings or setup
@@ -68,10 +70,11 @@ fn main() {
     if args.first().map(String::as_str) == Some(clawdmeter_app::keep_awake::GUARD_ARG) {
         std::process::exit(clawdmeter_app::keep_awake::guard_main(&paths, args.get(1).map(String::as_str)));
     }
-    if args.is_empty() {
+    let open = args.first().map(String::as_str) == Some("--open");
+    if args.is_empty() || open {
         logger::init_with_file(&paths.state_dir.join("daemon.log"));
         warn_if_legacy_daemon(&paths);
-        std::process::exit(tray::run(paths));
+        std::process::exit(tray::run(paths, open));
     }
     attach_console();
     logger::init();
