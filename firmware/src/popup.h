@@ -10,6 +10,7 @@ void popup_sounds(void);         // "Sounds on" / "Sounds off"
 void popup_power_off(int secs);  // the whole screen, until popup_hide()
 void popup_hide(void);
 bool popup_brightness_visible(void);
+bool popup_volume_visible(void);
 // A bar or the countdown is up: taps are for it, not for Clawd.
 bool popup_takes_taps(void);
 void popup_tick(void);           // take it away once it has been left alone

@@ -1,4 +1,20 @@
 #include "button_action.h"
+#include <string.h>
+
+bool button_gestures_parse(const char* hex, int32_t out[6]) {
+    for (int i = 0; i < 6; i++) out[i] = -1;
+    if (!hex || strlen(hex) != BTN_GESTURE_HEX_LEN || strspn(hex, "0123456789abcdefABCDEF") != BTN_GESTURE_HEX_LEN)
+        return false;
+    for (int i = 0; i < 6; i++) {
+        int32_t v = 0;
+        for (int d = 0; d < 5; d++) {
+            const char c = hex[i * 5 + d];
+            v = v * 16 + (c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+        }
+        out[i] = button_action_clamp(v, -1);
+    }
+    return true;
+}
 
 bool button_action_valid(int32_t v) {
     if (v >= 0 && v < BTN_ACT_PRESET_COUNT) return true;
@@ -40,6 +56,8 @@ ButtonBinding button_action_decode(int32_t v) {
         case BTN_ACT_NEXT_ACCOUNT: b.kind = BTN_KIND_NEXT_ACCOUNT; return b;
         case BTN_ACT_SOUNDS:       b.kind = BTN_KIND_SOUNDS; return b;
         case BTN_ACT_SOUND_VOLUME: b.kind = BTN_KIND_SOUND_VOLUME; return b;
+        case BTN_ACT_SCREEN_OFF:   b.kind = BTN_KIND_SCREEN_OFF; return b;
+        case BTN_ACT_POWER_OFF:    b.kind = BTN_KIND_POWER_OFF; return b;
         default: break;
     }
     if (v & BTN_ACT_KEY_FLAG) {

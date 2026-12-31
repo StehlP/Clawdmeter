@@ -262,7 +262,7 @@ is faked behind `FlashHardware`.
   `button_pwr` (default `brightness`): `none`, `space`, `shift-tab`, `tab`,
   `enter`, `escape`, `brightness`, `sounds` (code 8: the board's sounds on or
   off; it sends `{"mute":…}`, `DeviceEvent::Muted`, and `take_desktop_chime`
-  follows), `sound-volume` (code 9), `next-account` (code 7: the board sends
+  follows), `sound-volume` (code 9), `screen-off` (code 10), `next-account` (code 7: the board sends
   `{"next":true}` on TX, `DeviceEvent::NextAccount`; the daemon reads the
   config, saves `Engine::next_device_account` (the next of the drop-down's
   choices, most recent first, passing over an unreadable account and one
@@ -274,7 +274,11 @@ is faked behind `FlashHardware`.
   (`ctrl+shift+m`, `super+alt+k`, `ctrl+space hold`; `tap` marks one
   that would read as a preset, `space tap`). `clawdmeter_core::buttons` has
   the grammar, the key table and the keystroke→HID mapping; sent as
-  `k1`/`k2`/`k3`. The Device page's Controls field draws a keycap per button
+  `k1`/`k2`/`k3`. Each key also has a `_double` and a `_hold` form for a double
+  press and a hold (`ButtonActions`, `Gesture`; default `none`, but
+  `button_pwr_double` = `screen-off` and `button_pwr_hold` = `power-off`,
+  code 11, only offered there), sent together as `bg`; the page offers PWR's
+  only where `BoardInfo::switches_off`. The Device page's Controls field draws a keycap per button
   the board has, in the order and under the names in `BoardInfo.buttons`
   (checked against the firmware's `caps.cpp`, as is `pwr_button`); a
   keycap opens its editor underneath, which records a shortcut from the
@@ -496,7 +500,7 @@ runs or shows (bar the Accounts page's trial note).
   also queues `settings-changed` on `<state>/app-commands`; the tray (it
   takes the queue every 200 ms) forwards it as `Command::ReloadSettings`, so
   a device setting goes out within about a second. `Engine::next_write` sends
-  a changed `lv`/`aa`/`pm`/`rt`/`ss`/`pk`/`ds`/`ro`/`k1`–`k3`/`th`/`fc`, new quiet hours or clock format (`tf`, off
+  a changed `lv`/`aa`/`pm`/`rt`/`ss`/`pk`/`ds`/`ro`/`k1`–`k3`/`bg`/`th`/`fc`, new quiet hours or clock format (`tf`, off
   included) at once, unless the numbers are stale (then it waits for the
   next good poll).
   The 5 s re-read stays for hand edits and `--daemon` without a tray.

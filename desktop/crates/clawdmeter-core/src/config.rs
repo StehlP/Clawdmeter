@@ -12,7 +12,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub use crate::buttons::{Button, ButtonAction};
+pub use crate::buttons::{Button, ButtonAction, ButtonActions, Gesture};
 use crate::paths::Paths;
 use crate::platform::Appearance;
 use crate::themes::{self, FollowTheme, ThemePreset};
@@ -811,10 +811,10 @@ pub struct Settings {
     /// edit of `keep_awake` alone) is read as it is, so the next save
     /// removes it and it can't end a timed choice picked later.
     pub keep_awake_until: Option<i64>,
-    /// What the device's primary, secondary and PWR buttons do, by
-    /// [`Button::index`] (`button_primary`, `button_secondary`, `button_pwr`;
-    /// sent as `k1`, `k2`, `k3`).
-    pub buttons: [ButtonAction; 3],
+    /// What the device's primary, secondary and PWR buttons do on a press, a
+    /// double press and a hold (`button_primary`, `button_primary_double`,
+    /// `button_primary_hold`, …; sent as `k1`, `k2`, `k3` and `bg`).
+    pub buttons: ButtonActions,
     /// Which colours the device uses (`theme`); [`Settings::colors`] is
     /// the palette it gets as `th`, given the OS's appearance.
     pub theme: DeviceTheme,
@@ -1019,9 +1019,15 @@ impl Settings {
             menu_bar_usage: on_off(cfg.get("menu_bar_usage"), false),
             keep_awake,
             keep_awake_until: cfg.get("keep_awake_until").and_then(|v| v.trim().parse().ok()),
-            buttons: Button::ALL.map(|b| {
-                cfg.get(b.config_key()).map_or(b.default_action(), |v| ButtonAction::parse(v, b.default_action()))
-            }),
+            buttons: {
+                let mut buttons = ButtonActions::default();
+                for (b, g) in Button::ALL.into_iter().flat_map(|b| Gesture::ALL.map(|g| (b, g))) {
+                    if let Some(v) = cfg.get(b.config_key(g)) {
+                        buttons.set(b, g, ButtonAction::parse(v, b.default_action(g)));
+                    }
+                }
+                buttons
+            },
             theme: cfg.get("theme").map(DeviceTheme::parse).unwrap_or_default(),
             custom_colors: {
                 let mut p: Option<Palette> = None;
@@ -1202,10 +1208,10 @@ impl Settings {
         if let Some(r) = self.rotation.filter(|r| current.rotation != Some(*r)) {
             cfg.set("rotation", &r.as_config());
         }
-        for b in Button::ALL {
-            let a = self.buttons[b.index()];
-            if current.buttons[b.index()] != a {
-                cfg.set(b.config_key(), &a.as_str());
+        for (b, g) in Button::ALL.into_iter().flat_map(|b| Gesture::ALL.map(|g| (b, g))) {
+            let a = self.buttons.get(b, g);
+            if current.buttons.get(b, g) != a {
+                cfg.set(b.config_key(g), &a.as_str());
             }
         }
         if current.theme != self.theme {
@@ -1505,22 +1511,30 @@ mod tests {
     #[test]
     fn button_actions() {
         use crate::buttons::{KeyChord, MediaKey, MOD_CTRL, MOD_SHIFT};
+        let presses = |s: &Settings| Button::ALL.map(|b| s.buttons.get(b, Gesture::Press));
         let s = settings("");
-        assert_eq!(s.buttons, [ButtonAction::Space, ButtonAction::ShiftTab, ButtonAction::Brightness]);
+        assert_eq!(presses(&s), [ButtonAction::Space, ButtonAction::ShiftTab, ButtonAction::Brightness]);
         let s = settings("button_primary = Enter\nbutton_secondary = none\nbutton_pwr = ctrl+shift+m hold\n");
         let teams = KeyChord { mods: MOD_CTRL | MOD_SHIFT, usage: 0x10, hold: true };
-        assert_eq!(s.buttons, [ButtonAction::Enter, ButtonAction::None, ButtonAction::Chord(teams)]);
+        assert_eq!(presses(&s), [ButtonAction::Enter, ButtonAction::None, ButtonAction::Chord(teams)]);
         let s = settings("button_primary = bogus\nbutton_secondary = ctrl+\nbutton_pwr = shift+hyper\n");
-        assert_eq!(s.buttons, Button::ALL.map(Button::default_action), "unknown values read as the default");
+        assert_eq!(s.buttons, ButtonActions::default(), "unknown values read as the default");
         let mut cfg = ConfigFile::default();
         let mut s = settings("");
         s.apply_to(&mut cfg, &paths());
         assert!(cfg.get("button_primary").is_none(), "the default stays out of the file");
-        s.buttons = [ButtonAction::Escape, ButtonAction::Media(MediaKey::VolumeUp), ButtonAction::Chord(teams)];
+        s.buttons.set(Button::Primary, Gesture::Press, ButtonAction::Escape);
+        s.buttons.set(Button::Secondary, Gesture::Press, ButtonAction::Media(MediaKey::VolumeUp));
+        s.buttons.set(Button::Pwr, Gesture::Press, ButtonAction::Chord(teams));
+        s.buttons.set(Button::Primary, Gesture::Double, ButtonAction::Sounds);
+        s.buttons.set(Button::Pwr, Gesture::Hold, ButtonAction::None);
         s.apply_to(&mut cfg, &paths());
         assert_eq!(cfg.get("button_primary"), Some("escape"));
         assert_eq!(cfg.get("button_secondary"), Some("volume-up"));
         assert_eq!(cfg.get("button_pwr"), Some("ctrl+shift+m hold"));
+        assert_eq!(cfg.get("button_primary_double"), Some("sounds"));
+        assert_eq!(cfg.get("button_pwr_hold"), Some("none"));
+        assert!(cfg.get("button_pwr_double").is_none());
         assert_eq!(Settings::from_config(&cfg, &paths(), None).buttons, s.buttons);
     }
 

@@ -2,7 +2,9 @@
 #include <stdint.h>
 
 // What a physical button does when pressed: device settings `k1`, `k2` and
-// `k3`, the PRIMARY, SECONDARY and PWR buttons (PWR's hold to pair is fixed).
+// `k3` for a press of the PRIMARY, SECONDARY and PWR buttons, `bg` for a double
+// press and a hold of each (PWR's only where BoardCaps::power_off is set: on
+// other boards its hold clears the pairing).
 // Pure: no Arduino, so it runs in the native unit tests. The values are the
 // wire format; never renumber them.
 //
@@ -30,12 +32,21 @@ enum ButtonPreset {
     BTN_ACT_NEXT_ACCOUNT = 7, // ask the app to show the next account ({"next":true} on TX)
     BTN_ACT_SOUNDS       = 8, // the sounds on or off ({"mute":…} on TX)
     BTN_ACT_SOUND_VOLUME = 9, // step the sounds' volume
+    BTN_ACT_SCREEN_OFF   = 10, // the panel goes dark until a touch or a button
+    BTN_ACT_POWER_OFF    = 11, // switch the board off after a countdown: a hold's only
     BTN_ACT_PRESET_COUNT
 };
 
 #define BTN_ACT_PRIMARY_DEFAULT   BTN_ACT_SPACE
 #define BTN_ACT_SECONDARY_DEFAULT BTN_ACT_SHIFT_TAB
 #define BTN_ACT_PWR_DEFAULT       BTN_ACT_BRIGHTNESS
+
+// `bg`: six values as five hex digits each, the double press of PRIMARY,
+// SECONDARY and PWR, then the hold of each.
+#define BTN_GESTURE_HEX_LEN 30
+// Fills `out` (-1 for a value this firmware doesn't know); false and all -1
+// when `hex` isn't exactly that long or not hex.
+bool button_gestures_parse(const char* hex, int32_t out[6]);
 
 #define BTN_ACT_KEY_FLAG      0x10000
 #define BTN_ACT_CONSUMER_FLAG 0x20000
@@ -62,6 +73,8 @@ enum ButtonKind {
     BTN_KIND_NEXT_ACCOUNT, // tell the app: the next account on the device
     BTN_KIND_SOUNDS,
     BTN_KIND_SOUND_VOLUME,
+    BTN_KIND_SCREEN_OFF,
+    BTN_KIND_POWER_OFF,
 };
 
 struct ButtonBinding {

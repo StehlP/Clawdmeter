@@ -1,6 +1,7 @@
 //! What the device's buttons do: the config values (`button_primary`,
-//! `button_secondary`, `button_pwr`), their labels, the payload codes `k1` /
-//! `k2` / `k3` (`firmware/src/button_action.h`) and the mapping from a
+//! `button_secondary`, `button_pwr`, each also with `_double` and `_hold`),
+//! their labels, the payload codes `k1` / `k2` / `k3` and `bg`
+//! (`firmware/src/button_action.h`) and the mapping from a
 //! recorded keystroke to a HID keyboard usage.
 //!
 //! The board types HID usages, which are key *positions*: the host applies
@@ -26,34 +27,100 @@ pub enum Button {
     Primary,
     /// The second button, where fitted (`k2`).
     Secondary,
-    /// A PWR short press (`k3`); its hold to pair is fixed.
+    /// PWR (`k3`). Its hold clears the pairing, except on a board that can
+    /// switch itself off.
     Pwr,
+}
+
+/// How a button is pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    /// One press (`k1`-`k3`).
+    Press,
+    /// Two quick presses (`bg`).
+    Double,
+    /// A hold (`bg`).
+    Hold,
+}
+
+impl Gesture {
+    /// Every gesture, in payload order.
+    pub const ALL: [Gesture; 3] = [Gesture::Press, Gesture::Double, Gesture::Hold];
+
+    /// The Device page's label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Gesture::Press => "Press",
+            Gesture::Double => "Double press",
+            Gesture::Hold => "Long press",
+        }
+    }
+}
+
+/// What every button does, by button and gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonActions([[ButtonAction; 3]; 3]);
+
+impl Default for ButtonActions {
+    fn default() -> Self {
+        Self(Button::ALL.map(|b| Gesture::ALL.map(|g| b.default_action(g))))
+    }
+}
+
+impl ButtonActions {
+    /// What `b` does on `g`.
+    pub fn get(&self, b: Button, g: Gesture) -> ButtonAction {
+        self.0[b as usize][g as usize]
+    }
+
+    /// Change what `b` does on `g`.
+    pub fn set(&mut self, b: Button, g: Gesture, a: ButtonAction) {
+        self.0[b as usize][g as usize] = a;
+    }
+
+    /// `k1`, `k2` and `k3`.
+    pub fn press_codes(&self) -> [u32; 3] {
+        Button::ALL.map(|b| self.get(b, Gesture::Press).code())
+    }
+
+    /// `bg`: the double press of each button, then the hold of each, five hex
+    /// digits apiece.
+    pub fn gesture_codes(&self) -> String {
+        [Gesture::Double, Gesture::Hold]
+            .iter()
+            .flat_map(|g| Button::ALL.map(|b| format!("{:05x}", self.get(b, *g).code())))
+            .collect()
+    }
 }
 
 impl Button {
     /// Every button, in payload order.
     pub const ALL: [Button; 3] = [Button::Primary, Button::Secondary, Button::Pwr];
 
-    /// Its index in [`crate::Settings::buttons`].
-    pub fn index(self) -> usize {
-        self as usize
-    }
-
     /// The config key.
-    pub fn config_key(self) -> &'static str {
-        match self {
-            Button::Primary => "button_primary",
-            Button::Secondary => "button_secondary",
-            Button::Pwr => "button_pwr",
+    pub fn config_key(self, g: Gesture) -> &'static str {
+        match (self, g) {
+            (Button::Primary, Gesture::Press) => "button_primary",
+            (Button::Primary, Gesture::Double) => "button_primary_double",
+            (Button::Primary, Gesture::Hold) => "button_primary_hold",
+            (Button::Secondary, Gesture::Press) => "button_secondary",
+            (Button::Secondary, Gesture::Double) => "button_secondary_double",
+            (Button::Secondary, Gesture::Hold) => "button_secondary_hold",
+            (Button::Pwr, Gesture::Press) => "button_pwr",
+            (Button::Pwr, Gesture::Double) => "button_pwr_double",
+            (Button::Pwr, Gesture::Hold) => "button_pwr_hold",
         }
     }
 
     /// What it does out of the box.
-    pub fn default_action(self) -> ButtonAction {
-        match self {
-            Button::Primary => ButtonAction::Space,
-            Button::Secondary => ButtonAction::ShiftTab,
-            Button::Pwr => ButtonAction::Brightness,
+    pub fn default_action(self, g: Gesture) -> ButtonAction {
+        match (self, g) {
+            (Button::Primary, Gesture::Press) => ButtonAction::Space,
+            (Button::Secondary, Gesture::Press) => ButtonAction::ShiftTab,
+            (Button::Pwr, Gesture::Press) => ButtonAction::Brightness,
+            (Button::Pwr, Gesture::Double) => ButtonAction::ScreenOff,
+            (Button::Pwr, Gesture::Hold) => ButtonAction::PowerOff,
+            _ => ButtonAction::None,
         }
     }
 
@@ -467,6 +534,11 @@ pub enum ButtonAction {
     Sounds,
     /// Step the volume of the board's sounds.
     SoundVolume,
+    /// Turn the board's screen off until a touch or a press.
+    ScreenOff,
+    /// Switch the board off after a countdown: a hold's only, on a board
+    /// that can.
+    PowerOff,
     /// A media key.
     Media(MediaKey),
     /// A recorded keyboard shortcut.
@@ -512,6 +584,8 @@ impl ButtonAction {
             "next-account" => ButtonAction::NextAccount,
             "sounds" => ButtonAction::Sounds,
             "sound-volume" => ButtonAction::SoundVolume,
+            "screen-off" => ButtonAction::ScreenOff,
+            "power-off" => ButtonAction::PowerOff,
             _ => ButtonAction::Media(MediaKey::parse(v)?),
         })
     }
@@ -529,6 +603,8 @@ impl ButtonAction {
             ButtonAction::NextAccount => "next-account".into(),
             ButtonAction::Sounds => "sounds".into(),
             ButtonAction::SoundVolume => "sound-volume".into(),
+            ButtonAction::ScreenOff => "screen-off".into(),
+            ButtonAction::PowerOff => "power-off".into(),
             ButtonAction::Media(m) => m.as_str().into(),
             ButtonAction::Chord(c) => {
                 let combo = c.combo();
@@ -556,13 +632,15 @@ impl ButtonAction {
             ButtonAction::NextAccount => "Next account".into(),
             ButtonAction::Sounds => "Sounds on/off".into(),
             ButtonAction::SoundVolume => "Sound volume".into(),
+            ButtonAction::ScreenOff => "Screen off".into(),
+            ButtonAction::PowerOff => "Power off".into(),
             ButtonAction::Media(m) => m.label().into(),
             ButtonAction::Chord(c) => c.label(style),
         }
     }
 
     /// The payload's `k1` / `k2` / `k3` value (`firmware/src/button_action.h`):
-    /// a preset 0–9; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
+    /// a preset 0–11; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
     /// a media key `0x20000 | usage`.
     pub fn code(self) -> u32 {
         match self {
@@ -576,6 +654,8 @@ impl ButtonAction {
             ButtonAction::NextAccount => 7,
             ButtonAction::Sounds => 8,
             ButtonAction::SoundVolume => 9,
+            ButtonAction::ScreenOff => 10,
+            ButtonAction::PowerOff => 11,
             ButtonAction::Media(m) => CONSUMER_FLAG | u32::from(m.usage()),
             ButtonAction::Chord(c) => {
                 KEY_FLAG | if c.hold { HOLD_BIT } else { 0 } | u32::from(c.mods & 0x0F) << 8 | u32::from(c.usage)
@@ -605,8 +685,10 @@ mod tests {
             ButtonAction::NextAccount,
             ButtonAction::Sounds,
             ButtonAction::SoundVolume,
+            ButtonAction::ScreenOff,
+            ButtonAction::PowerOff,
         ];
-        assert_eq!(presets.map(ButtonAction::code), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "never renumbered");
+        assert_eq!(presets.map(ButtonAction::code), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "never renumbered");
         // The values test_button_action and test_payload decode.
         assert_eq!(chord(MOD_CTRL | MOD_SHIFT, 0x10, false).code(), 0x10310, "Ctrl+Shift+M");
         assert_eq!(chord(MOD_CTRL, 0x2C, true).code(), 0x1112C, "Ctrl+Space, held");
@@ -634,6 +716,8 @@ mod tests {
             ButtonAction::NextAccount,
             ButtonAction::Sounds,
             ButtonAction::SoundVolume,
+            ButtonAction::ScreenOff,
+            ButtonAction::PowerOff,
             chord(MOD_CTRL | MOD_SHIFT, 0x10, false),
             chord(MOD_CTRL, 0x2C, true),
             chord(MOD_GUI | MOD_ALT, 0x0E, false),
@@ -651,6 +735,17 @@ mod tests {
         assert_eq!(chord(0, 0x2C, false).as_str(), "space tap");
         assert_eq!(chord(MOD_SHIFT, 0x2B, false).as_str(), "shift+tab tap");
         assert_eq!(chord(MOD_CTRL, 0x2D, false).as_str(), "ctrl+minus");
+    }
+
+    #[test]
+    fn gestures_are_sent_as_hex() {
+        let mut b = ButtonActions::default();
+        assert_eq!(b.press_codes(), [1, 2, 6]);
+        assert_eq!(b.gesture_codes(), "00000000000000a00000000000000b");
+        b.set(Button::Primary, Gesture::Double, chord(MOD_CTRL | MOD_SHIFT, 0x10, false));
+        b.set(Button::Primary, Gesture::Hold, ButtonAction::Media(MediaKey::PlayPause));
+        // What test_payload reads.
+        assert_eq!(b.gesture_codes(), "10310000000000a200cd000000000b");
     }
 
     #[test]

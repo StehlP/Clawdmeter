@@ -42,6 +42,14 @@ pub struct BoardInfo {
     pub orientation: Orientation,
 }
 
+impl BoardInfo {
+    /// Its firmware switches it off (`BoardCaps::power_off`), so PWR has a
+    /// double press and a hold of its own, not a hold that clears the pairing.
+    pub fn switches_off(&self) -> bool {
+        self.env == "waveshare_amoled_216"
+    }
+}
+
 /// What turns a board's picture on Auto (`ro` -1): `BoardCaps::orient_auto`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutoSource {
@@ -682,6 +690,7 @@ mod tests {
                 other => panic!("{}: has_pwr_button = {other:?}", b.env),
             };
             assert_eq!(b.pwr_button, firmware, "{}", b.env);
+            assert_eq!(b.switches_off(), caps.contains(".power_off"), "{}", b.env);
         }
     }
 

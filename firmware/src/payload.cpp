@@ -158,6 +158,7 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     d.btn_primary   = button_field(doc["k1"]);
     d.btn_secondary = button_field(doc["k2"]);
     d.btn_pwr       = button_field(doc["k3"]);
+    button_gestures_parse(doc["bg"] | "", d.btn_gestures);
     d.has_theme = theme_parse_hex(doc["th"] | "", d.theme);
     d.has_fable_color = theme_parse_rgb(doc["fc"] | "", &d.fable_color);
 

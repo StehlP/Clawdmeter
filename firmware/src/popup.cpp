@@ -148,6 +148,7 @@ void popup_hide(void) {
 }
 
 bool popup_brightness_visible(void) { return kind == BRIGHTNESS; }
+bool popup_volume_visible(void) { return kind == VOLUME; }
 bool popup_takes_taps(void) { return kind == BRIGHTNESS || kind == VOLUME || kind == POWER_OFF; }
 
 void popup_tick(void) {

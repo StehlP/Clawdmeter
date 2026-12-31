@@ -11,7 +11,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use crate::attention::{Alert, AlertKind, AttentionState};
 use crate::backoff::SavedBlock;
 use crate::cadence::{heartbeat_due, AccountClock, Cadence, PollReason, Scheduler};
-use crate::config::{ButtonAction, ClockMode, DisplaySleep, Palette, QuietHours, ResetTime, Rotation, Settings};
+use crate::config::{ClockMode, DisplaySleep, Palette, QuietHours, ResetTime, Rotation, Settings};
 use crate::events::{Activity, HookEvent, Signal};
 use crate::payload::{clock_fields, quiet_countdown, Payload};
 use crate::platform::Appearance;
@@ -230,6 +230,8 @@ pub struct Engine {
     sent_quiet: Option<QuietHours>,
     /// The button actions the device last got (`k1`, `k2`, `k3`).
     sent_k: Option<[u32; 3]>,
+    /// And on a double press and a hold (`bg`).
+    sent_bg: Option<String>,
     /// Last `th` sent.
     sent_th: Option<Palette>,
     /// The rotation the device last got (`ro`).
@@ -317,6 +319,7 @@ impl Engine {
             sent_ds: None,
             sent_quiet: None,
             sent_k: None,
+            sent_bg: None,
             sent_th: None,
             sent_ro: None,
             appearance: Appearance::default(),
@@ -531,6 +534,7 @@ impl Engine {
         self.sent_ds = None;
         self.sent_quiet = None;
         self.sent_k = None;
+        self.sent_bg = None;
         self.sent_th = None;
         self.sent_ro = None;
         self.sent_tf = None;
@@ -985,7 +989,8 @@ impl Engine {
         let pk = u8::from(self.settings.tap_face);
         let ds = self.settings.display_sleep.code();
         let quiet = self.quiet_hours();
-        let k = self.settings.buttons.map(ButtonAction::code);
+        let k = self.settings.buttons.press_codes();
+        let bg = self.settings.buttons.gesture_codes();
         let th = self.colors();
         // Only a chosen orientation goes out: without one the board keeps its
         // own (a CYD left in landscape stays there).
@@ -1007,6 +1012,7 @@ impl Engine {
             || self.sent_ds != Some(ds)
             || self.sent_quiet != quiet
             || self.sent_k != Some(k)
+            || self.sent_bg.as_deref() != Some(bg.as_str())
             || self.sent_th != Some(th)
             || (ro.is_some() && self.sent_ro != ro)
             || self.sent_tf != Some(tf)
@@ -1080,6 +1086,7 @@ impl Engine {
                 (p.qs, p.qe) = (Some(begins_in), Some(ends_in));
             }
             [p.k1, p.k2, p.k3] = k.map(Some);
+            p.bg = Some(bg);
             p.th = Some(th);
             p.ro = ro;
             // The Fable overlay's colour goes with Claude's numbers only; the
@@ -1158,6 +1165,9 @@ impl Engine {
         }
         if let (Some(k1), Some(k2), Some(k3)) = (w.payload.k1, w.payload.k2, w.payload.k3) {
             self.sent_k = Some([k1, k2, k3]);
+        }
+        if let Some(bg) = &w.payload.bg {
+            self.sent_bg = Some(bg.clone());
         }
         if let Some(th) = w.payload.th {
             self.sent_th = Some(th);
@@ -1295,7 +1305,7 @@ mod tests {
         assert_eq!(w.kind, WriteKind::Poll);
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         assert!(write(&mut e, T0 + 1).is_none());
     }
@@ -1317,7 +1327,7 @@ mod tests {
         let w = write(&mut e, T0).unwrap();
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // An account with the limit still wakes at its session reset.
         e.on_poll_results(T0 + 200, vec![(dir.clone(), Ok(reading(5)))]);
@@ -1336,7 +1346,7 @@ mod tests {
         assert_eq!(hb.kind, WriteKind::Heartbeat);
         assert_eq!(
             hb.payload.to_json(),
-            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // Three misses: stale, heartbeats stop so the device's freshness lapses.
         for i in 1..=3 {
@@ -2001,6 +2011,10 @@ mod tests {
         e.on_connected();
         let w = write(&mut e, T0 + 6).unwrap();
         assert_eq!((w.payload.k2, w.payload.k3), (Some(4), Some(0x11310)), "resent on a reconnect");
+        assert_eq!(w.payload.bg.as_deref(), Some("00000000000000a00000000000000b"));
+        e.update_settings(settings("button_primary_double = sounds\n"));
+        let w = write(&mut e, T0 + 7).expect("a double press alone too");
+        assert_eq!(w.payload.bg.as_deref(), Some("00008000000000a00000000000000b"));
     }
 
     #[test]

@@ -63,7 +63,7 @@ struct BoardCaps {
     void (*power_off)(void); // switches the board off, or null. With it (and a
                              // touchscreen) PWR darkens the panel on a double
                              // press and turns the board off on a hold
-                             // (pwr_button.h); pairing is the touch hold.
+                             // (button_press.h); pairing is the touch hold.
 };
 
 // Pairing by holding a finger on the hint, not by holding PWR.

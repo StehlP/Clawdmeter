@@ -16,7 +16,7 @@ use clawdmeter_core::autostart::{self, LaunchMode};
 use clawdmeter_core::buttons::{KeyChord, LabelStyle, MediaKey, Unmappable, MOD_ALT, MOD_CTRL, MOD_GUI, MOD_SHIFT};
 use clawdmeter_core::config::{
     parse_rgb, AlertOn, AttentionAnim, Button, ButtonAction, ClockMode, ColorToken, ConfigFile, DeviceTheme,
-    DisplaySleep, Palette, QuietHours, ResetTime, Rotation, ScreensaverAfter, TimeOfDay, LIVELINESS_MAX,
+    DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, ScreensaverAfter, TimeOfDay, LIVELINESS_MAX,
 };
 use clawdmeter_core::platform::{Appearance, AppearanceWatch};
 use clawdmeter_core::themes::{FollowTheme, FOLLOWING, PRESETS};
@@ -133,6 +133,8 @@ pub struct SettingsView {
     time_focused: Option<TimeField>,
     /// The Device page's button whose editor is open under its keycap.
     button_open: Option<Button>,
+    /// Which of its presses the editor sets.
+    button_gesture: Gesture,
     /// Its shortcut recorder: the button listening for a key, the focus it
     /// listens with (and whether it had it at the last render), the
     /// modifiers held meanwhile, and why the last key couldn't be used.
@@ -213,6 +215,7 @@ impl SettingsView {
             time_draft: String::new(),
             time_focused: None,
             button_open: None,
+            button_gesture: Gesture::Press,
             recording: None,
             record_focus: cx.focus_handle(),
             record_focused: false,
@@ -275,6 +278,7 @@ impl SettingsView {
     /// shortcut).
     pub fn edit_button(&mut self, b: Button, record: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.button_open = Some(b);
+        self.button_gesture = Gesture::Press;
         if record {
             self.start_recording(b, window);
         }
@@ -1493,6 +1497,9 @@ impl SettingsView {
         if layout.is_empty() {
             return None;
         }
+        // PWR has a double press and a long press only where its hold isn't
+        // what clears the pairing.
+        let gestures = |b: Button| b != Button::Pwr || board.is_some_and(BoardInfo::switches_off);
         let open = self.button_open.and_then(|b| layout.iter().find(|(x, _)| *x == b).copied());
         let mut row = div().w_full().flex().gap(px(10.));
         for &(b, name) in layout {
@@ -1504,21 +1511,30 @@ impl SettingsView {
                     .flex_1()
                     .min_w_0()
                     .max_w(px(220.))
-                    .child(self.keycap(t, b, name, on, cx))
+                    .child(self.keycap(t, b, name, on, gestures(b), cx))
                     .when(open.is_some(), |d| d.child(notch(t, on))),
             );
         }
         let mut body = div().w_full().flex().flex_col().child(row);
         if let Some((b, _)) = open {
-            body = body.child(self.button_editor(t, b, cx));
+            body = body.child(self.button_editor(t, b, gestures(b), cx));
         }
         Some(field_stacked(t, "Controls", "Remap the keybindings for the buttons", body))
     }
 
     /// A button drawn as a key: its name on the board, then what it does.
-    fn keycap(&self, t: &Theme, b: Button, name: &'static str, open: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    /// With `gestures`, its double press and long press follow.
+    fn keycap(
+        &self,
+        t: &Theme,
+        b: Button,
+        name: &'static str,
+        open: bool,
+        gestures: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let id = button_id(b);
-        let action = self.settings.buttons[b.index()];
+        let action = self.settings.buttons.get(b, Gesture::Press);
         let listening = self.recording == Some(b);
         let (glyph, label, hint) = match listening {
             true => ("keyboard", "Press keys…".to_owned(), "Recording a shortcut"),
@@ -1586,20 +1602,41 @@ impl SettingsView {
                     ),
             )
             .child(div().truncate().text_size(px(12.)).text_color(t.mute).child(hint))
+            .when(gestures, |d| {
+                d.children([Gesture::Double, Gesture::Hold].map(|g| {
+                    let a = self.settings.buttons.get(b, g);
+                    div()
+                        .flex()
+                        .gap(px(5.))
+                        .min_w_0()
+                        .text_size(px(12.))
+                        .text_color(t.mute)
+                        .child(div().flex_shrink_0().child(format!("{}:", g.label())))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .when(a != ButtonAction::None, |d| d.text_color(t.text))
+                                .child(a.label(LabelStyle::current())),
+                        )
+                }))
+            })
     }
 
     /// A button's editor: keys, media keys, the board's own actions and a
     /// recorded shortcut. Picking a choice closes it; a recorded shortcut
     /// keeps it open for its modifiers and hold.
-    fn button_editor(&self, t: &Theme, b: Button, cx: &mut Context<Self>) -> impl IntoElement {
+    /// With `gestures`, it sets one of the button's three presses at a time.
+    fn button_editor(&self, t: &Theme, b: Button, gestures: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let id = button_id(b);
-        let action = self.settings.buttons[b.index()];
+        let g = self.button_gesture;
+        let action = self.settings.buttons.get(b, g);
         let style = LabelStyle::current();
         let me = cx.entity().downgrade();
         let pick = Rc::new(move |a: ButtonAction, cx: &mut gpui::App| {
             let _ = me.update(cx, |v, cx| {
                 v.button_open = None;
-                v.save(|s, _| s.buttons[b.index()] = a);
+                v.save(|s, _| s.buttons.set(b, g, a));
                 cx.notify();
             });
         });
@@ -1626,6 +1663,11 @@ impl SettingsView {
             })
             .child(choice(format!("{id}-sounds"), ButtonAction::Sounds, "Sounds on/off".into()))
             .child(choice(format!("{id}-sound-volume"), ButtonAction::SoundVolume, "Sound volume".into()))
+            .child(choice(format!("{id}-screen-off"), ButtonAction::ScreenOff, "Screen off".into()))
+            // The countdown runs while the button is held.
+            .when(b == Button::Pwr && gestures && g == Gesture::Hold, |d| {
+                d.child(choice(format!("{id}-power-off"), ButtonAction::PowerOff, "Power off".into()))
+            })
             .child(choice(format!("{id}-nothing"), ButtonAction::None, "Nothing".into()));
         div()
             .w_full()
@@ -1635,10 +1677,52 @@ impl SettingsView {
             .p(px(16.))
             .rounded(px(R_M))
             .bg(t.panel)
+            .when(gestures, |d| d.child(self.gesture_tabs(t, b, cx)))
             .child(editor_section(t, "Keys", keys))
             .child(editor_section(t, "Media", media))
             .child(editor_section(t, "Other", other))
             .child(editor_section(t, "Shortcut", self.shortcut_editor(t, b, cx)))
+    }
+
+    /// Which press of the button the editor sets, and what that means for it.
+    fn gesture_tabs(&self, t: &Theme, b: Button, cx: &mut Context<Self>) -> gpui::Div {
+        let me = cx.entity().downgrade();
+        let set = |g| self.settings.buttons.get(b, g) != ButtonAction::None;
+        let note = match self.button_gesture {
+            Gesture::Press if b.can_hold() && (set(Gesture::Double) || set(Gesture::Hold)) => {
+                "With a double or long press set, one press only taps its keys."
+            }
+            Gesture::Hold
+                if b == Button::Pwr
+                    && !matches!(self.settings.buttons.get(b, Gesture::Hold), ButtonAction::PowerOff) =>
+            {
+                "Without Power off here, holding PWR for about 8 seconds still cuts the power."
+            }
+            _ => "",
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(10.))
+            .child(segmented(
+                t,
+                &format!("{}-gesture", button_id(b)),
+                &Gesture::ALL.map(|g| (g, g.label())),
+                &self.button_gesture,
+                true,
+                move |g, window, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        if v.recording.is_some() {
+                            window.blur();
+                        }
+                        v.stop_recording();
+                        v.button_gesture = g;
+                        cx.notify();
+                    });
+                },
+            ))
+            .when(!note.is_empty(), |d| d.child(caption(t, note)))
     }
 
     /// The recorded shortcut (outlined while it's what the button does), a
@@ -1647,7 +1731,8 @@ impl SettingsView {
     fn shortcut_editor(&self, t: &Theme, b: Button, cx: &mut Context<Self>) -> gpui::Div {
         let id = button_id(b);
         let style = LabelStyle::current();
-        let chord = match self.settings.buttons[b.index()] {
+        let g = self.button_gesture;
+        let chord = match self.settings.buttons.get(b, g) {
             ButtonAction::Chord(c) => Some(c),
             _ => None,
         };
@@ -1767,14 +1852,14 @@ impl SettingsView {
                     .on_click(move |_, _, cx| {
                         let _ = me.update(cx, |v, cx| {
                             v.save(|s, _| {
-                                s.buttons[b.index()] = ButtonAction::Chord(KeyChord { mods: c.mods ^ bit, ..c })
+                                s.buttons.set(b, g, ButtonAction::Chord(KeyChord { mods: c.mods ^ bit, ..c }))
                             });
                             cx.notify();
                         });
                     }),
             );
         }
-        if b.can_hold() {
+        if b.can_hold() && g != Gesture::Double {
             let me = cx.entity().downgrade();
             row = row.child(div().w(px(10.))).child(toggle(
                 t,
@@ -1783,7 +1868,7 @@ impl SettingsView {
                 true,
                 move |_, _, cx| {
                     let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.buttons[b.index()] = ButtonAction::Chord(KeyChord { hold: !c.hold, ..c }));
+                        v.save(|s, _| s.buttons.set(b, g, ButtonAction::Chord(KeyChord { hold: !c.hold, ..c })));
                         cx.notify();
                     });
                 },
@@ -1800,6 +1885,7 @@ impl SettingsView {
             window.blur();
         }
         self.button_open = if self.button_open == Some(b) { None } else { Some(b) };
+        self.button_gesture = Gesture::Press;
     }
 
     fn start_recording(&mut self, b: Button, window: &mut Window) {
@@ -1823,10 +1909,11 @@ impl SettingsView {
         let m = &ev.keystroke.modifiers;
         match KeyChord::from_keystroke(&ev.keystroke.key, m.control, m.alt, m.shift, m.platform) {
             Ok(mut chord) => {
-                chord.hold = matches!(self.settings.buttons[b.index()], ButtonAction::Chord(c) if c.hold);
+                let g = self.button_gesture;
+                chord.hold = matches!(self.settings.buttons.get(b, g), ButtonAction::Chord(c) if c.hold);
                 self.stop_recording();
                 window.blur();
-                self.save(|s, _| s.buttons[b.index()] = ButtonAction::Chord(chord));
+                self.save(|s, _| s.buttons.set(b, g, ButtonAction::Chord(chord)));
             }
             Err(Unmappable(msg)) => self.record_error = Some((b, msg)),
         }
@@ -2569,6 +2656,8 @@ fn action_icon(a: ButtonAction) -> &'static str {
         ButtonAction::NextAccount => "users",
         ButtonAction::Sounds => "bell",
         ButtonAction::SoundVolume => "volume-2",
+        ButtonAction::ScreenOff => "moon",
+        ButtonAction::PowerOff => "power",
         ButtonAction::Media(MediaKey::PlayPause) => "play",
         ButtonAction::Media(MediaKey::Previous) => "skip-back",
         ButtonAction::Media(MediaKey::Next) => "skip-forward",
@@ -2589,6 +2678,8 @@ fn action_hint(b: Button, a: ButtonAction, several: bool) -> &'static str {
         ButtonAction::Brightness => "Cycles the brightness",
         ButtonAction::Sounds => "Clawdmeter's chime",
         ButtonAction::SoundVolume => "Steps the chime's volume",
+        ButtonAction::ScreenOff => "Until you touch it",
+        ButtonAction::PowerOff => "After a countdown",
         ButtonAction::NextAccount if several => "Shows the next account",
         ButtonAction::NextAccount => "Needs two accounts",
         ButtonAction::Media(_) => "Media key",
@@ -3358,6 +3449,41 @@ mod tests {
         view.read_with(cx, |v, _| assert_eq!(v.settings.rotation, Some(Rotation::Fixed(2))));
         assert!(cx.debug_bounds("rotation-pick-2").is_none());
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    /// Each button's double press and long press have their own action; PWR's
+    /// only on a board that switches itself off.
+    #[gpui::test]
+    fn a_double_and_a_long_press_have_their_own_action(cx: &mut TestAppContext) {
+        for (env, offered) in [("waveshare_amoled_216", true), ("waveshare_amoled_18", false)] {
+            let paths = home(&format!("gestures-{env}"));
+            ipc::save_firmware_record(&paths, &FirmwareRecord { env: env.into(), ver: "3.0.0".into() }).unwrap();
+            let p = paths.clone();
+            let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
+            cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
+            let config = || std::fs::read_to_string(&paths.config_file).unwrap();
+            click(cx, "button-pwr");
+            assert_eq!(cx.debug_bounds("button-pwr-gesture-1").is_some(), offered, "{env}");
+            assert!(cx.debug_bounds("button-pwr-power-off").is_none(), "only a long press switches off");
+            if offered {
+                click(cx, "button-pwr-gesture-2");
+                click(cx, "button-pwr-sounds");
+                assert!(config().contains("button_pwr_hold = sounds\n"), "{}", config());
+                assert!(!config().contains("button_pwr = "), "the press is left alone: {}", config());
+                click(cx, "button-pwr");
+                view.read_with(cx, |v, _| assert_eq!(v.button_gesture, Gesture::Press, "opens on the press"));
+                click(cx, "button-pwr-gesture-2");
+                click(cx, "button-pwr-power-off");
+                assert!(config().contains("button_pwr_hold = power-off\n"), "{}", config());
+            }
+            click(cx, "button-primary");
+            click(cx, "button-primary-gesture-1");
+            click(cx, "button-primary-record");
+            cx.simulate_keystrokes("ctrl-shift-m");
+            cx.run_until_parked();
+            assert!(config().contains("button_primary_double = ctrl+shift+m\n"), "{}", config());
+            let _ = std::fs::remove_dir_all(&paths.home);
+        }
     }
 
     #[gpui::test]

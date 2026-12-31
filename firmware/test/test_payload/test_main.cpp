@@ -262,6 +262,23 @@ static void test_button_actions(void) {
     TEST_ASSERT_EQUAL_INT(-1, d.btn_pwr);
 }
 
+static void test_button_gestures(void) {
+    UsageData d;
+    const int32_t absent[6] = { -1, -1, -1, -1, -1, -1 };
+    TEST_ASSERT_TRUE(payload_parse("{\"ok\":true}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT32_ARRAY(absent, d.btn_gestures, 6);
+    // Double presses, then holds: Ctrl+Shift+M, nothing, screen off; play/pause,
+    // an action this firmware doesn't know, power off.
+    TEST_ASSERT_TRUE(payload_parse("{\"bg\":\"10310000000000a200cd000630000b\"}", &d, nullptr));
+    const int32_t want[6] = { 0x10310, 0, 10, 0x200CD, -1, 11 };
+    TEST_ASSERT_EQUAL_INT32_ARRAY(want, d.btn_gestures, 6);
+    const char* const bads[] = { "{\"bg\":\"10310\"}", "{\"bg\":7}", "{\"bg\":\"1031000000zzzza200cd000630000b\"}" };
+    for (const char* bad : bads) {
+        TEST_ASSERT_TRUE(payload_parse(bad, &d, nullptr));
+        TEST_ASSERT_EQUAL_INT32_ARRAY(absent, d.btn_gestures, 6);
+    }
+}
+
 static void test_theme(void) {
     UsageData d;
     TEST_ASSERT_TRUE(payload_parse("{\"ok\":true}", &d, nullptr));
@@ -474,6 +491,7 @@ int main(void) {
     RUN_TEST(test_display_sleep);
     RUN_TEST(test_rotation);
     RUN_TEST(test_button_actions);
+    RUN_TEST(test_button_gestures);
     RUN_TEST(test_theme);
     RUN_TEST(test_fable_weekly);
     RUN_TEST(test_fable_label_shown);

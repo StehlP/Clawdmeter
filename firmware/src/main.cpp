@@ -27,7 +27,7 @@
 #include "perf.h"
 #include "pair_hold.h"
 #include "popup.h"
-#include "pwr_button.h"
+#include "button_press.h"
 #include "sounds.h"
 #include "ota.h"
 #include "ota_ui.h"
@@ -241,11 +241,12 @@ static void check_serial_cmd() {
                 device_console().printf("{\"attention_anim\":%d}\n", attn_anim_get());
             }
             else if (strcmp(cmd_buf, "buttons") == 0) {
-                // QA: what the primary, secondary and PWR buttons do (`k1`..`k3`).
-                device_console().printf("{\"k1\":%ld,\"k2\":%ld,\"k3\":%ld}\n",
-                              (long)button_action_get(BTN_SLOT_PRIMARY),
-                              (long)button_action_get(BTN_SLOT_SECONDARY),
-                              (long)button_action_get(BTN_SLOT_PWR));
+                // QA: what the primary, secondary and PWR buttons do (`k1`..`k3`, `bg`).
+                auto get = [](int g, int slot) { return (long)button_action_get((ButtonSlot)slot, (ButtonGesture)g); };
+                device_console().printf("{\"k1\":%ld,\"k2\":%ld,\"k3\":%ld,\"bg\":\"%05lx%05lx%05lx%05lx%05lx%05lx\"}\n",
+                              get(BTN_PRESS, 0), get(BTN_PRESS, 1), get(BTN_PRESS, 2),
+                              get(BTN_DOUBLE, 0), get(BTN_DOUBLE, 1), get(BTN_DOUBLE, 2),
+                              get(BTN_HOLD, 0), get(BTN_HOLD, 1), get(BTN_HOLD, 2));
             }
             else if (strcmp(cmd_buf, "pace_marker") == 0 || strncmp(cmd_buf, "pace_marker ", 12) == 0) {
                 // QA: `pace_marker [0|1]` (until the app sends its own).
@@ -497,57 +498,6 @@ static void pair_tick(void) {
     }
 }
 
-static PwrButton pwr_button = {};
-
-// PWR on a board that switches itself off (pwr_button.h). True when its
-// action should run.
-static bool pwr_button_tick(void) {
-    // Every edge is read each loop, so none is left over for later.
-    const bool pressed  = power_hal_pwr_pressed();
-    const bool held     = power_hal_pwr_long_pressed();
-    const bool released = power_hal_pwr_released();
-    // A firmware update's question takes the press, and its screen the hold.
-    if (ota_ui_visible()) {
-        if (pwr_button.state != PWR_ST_IDLE) popup_hide();
-        pwr_button = PwrButton{};
-        if (pressed) ota_button_press();
-        return false;
-    }
-    if (pressed && idle_consume_wake_press()) return false;
-    if (held) idle_consume_wake_press();   // the countdown needs a lit panel
-    if (pressed) director_button(false);
-    const uint32_t now = millis();
-    switch (pwr_button_step(&pwr_button, pressed, held, released, popup_brightness_visible(), now)) {
-    case PWR_PRESS:
-        return true;
-    case PWR_DOUBLE_PRESS:
-        device_console().println("PWR: double press, panel dark until a touch");
-        popup_hide();
-        idle_sleep_now();
-        break;
-    case PWR_COUNTING:
-        device_console().println("PWR: held, turning off in 3 s");
-        break;
-    case PWR_CANCELLED:
-        device_console().println("PWR: let go, staying on");
-        popup_hide();
-        break;
-    case PWR_COUNTED:
-        idle_sleep_now();
-        break;
-    case PWR_OFF:
-        device_console().println("PWR: off");
-        device_console().flush();
-        board_caps().power_off();
-        popup_hide();   // still here: the board didn't switch off
-        break;
-    case PWR_NOTHING:
-        break;
-    }
-    if (pwr_button.state == PWR_ST_COUNTDOWN) popup_power_off(pwr_button_secs_left(&pwr_button, now));
-    return false;
-}
-
 // Boards that don't pair with PWR: a 5 s touch hold on the pairing hint clears
 // the bonds (pair_hold.h). Only counts while the hint is what you see.
 static PairHold touch_hold = { PAIR_HOLD_UP, false, 0 };
@@ -636,6 +586,11 @@ static void button_run_press(ButtonSlot slot, ButtonRun* r, int32_t action, bool
         sounds_preview();
         break;
     }
+    case BTN_KIND_SCREEN_OFF:
+        device_console().println("Button: panel dark until a touch");
+        popup_hide();
+        idle_sleep_now();
+        break;
     case BTN_KIND_NEXT_ACCOUNT:
         // The app picks the account and sends its numbers (and name, `an`).
         ble_send_next_account();
@@ -661,6 +616,140 @@ static void button_run_release(ButtonSlot slot, ButtonRun* r) {
         kb_send(0, 0);
     }
     *r = ButtonRun{};
+}
+
+// Which press of a button this is (button_press.h), one per slot.
+static ButtonPress button_presses[BTN_SLOT_COUNT] = {};
+
+static bool power_off_counting(void) {
+    for (const ButtonPress& b : button_presses)
+        if (b.state == PRESS_ST_COUNTDOWN) return true;
+    return false;
+}
+
+static PressSetup press_setup(ButtonSlot slot) {
+    const int32_t hold = button_action_get(slot, BTN_HOLD);
+    PressSetup s = {};
+    s.two = button_action_get(slot, BTN_DOUBLE) != BTN_ACT_NONE;
+    s.counts_down = hold == BTN_ACT_POWER_OFF && board_caps().power_off;
+    s.hold = hold != BTN_ACT_NONE && hold != BTN_ACT_POWER_OFF;
+    const uint8_t kind = button_action_decode(button_action_get(slot, BTN_PRESS)).kind;
+    s.at_once = (kind == BTN_KIND_BRIGHTNESS && popup_brightness_visible()) ||
+                (kind == BTN_KIND_SOUND_VOLUME && popup_volume_visible());
+    return s;
+}
+
+// Run what this loop's edges come to. Only a hold's keys can stay down: the
+// other two are known once the button is up again.
+static void press_run(ButtonSlot slot, ButtonRun* run, const PressSetup& setup, const PressInput& in) {
+    ButtonPress* b = &button_presses[slot];
+    // The update screen takes the button.
+    if (ota_ui_visible()) {
+        if (b->state == PRESS_ST_COUNTDOWN) popup_hide();
+        *b = ButtonPress{};
+        return;
+    }
+    const uint32_t now = millis();
+    switch (button_press_step(b, setup, in, now)) {
+    case PRESS_ONE:
+        button_run_press(slot, run, button_action_get(slot, BTN_PRESS), false);
+        break;
+    case PRESS_TWO:
+        button_run_press(slot, run, button_action_get(slot, BTN_DOUBLE), false);
+        break;
+    case PRESS_HELD:
+        // PWR only taps: not every release of it is seen.
+        button_run_press(slot, run, button_action_get(slot, BTN_HOLD), slot != BTN_SLOT_PWR);
+        break;
+    case PRESS_COUNTING:
+        device_console().println("Button: held, turning off in 3 s");
+        break;
+    case PRESS_CANCELLED:
+        device_console().println("Button: let go, staying on");
+        popup_hide();
+        break;
+    case PRESS_COUNTED:
+        idle_sleep_now();
+        break;
+    case PRESS_OFF:
+        device_console().println("Button: off");
+        device_console().flush();
+        board_caps().power_off();
+        popup_hide();   // still here: the board didn't switch off
+        break;
+    case PRESS_NOTHING:
+        break;
+    }
+    if (b->state == PRESS_ST_COUNTDOWN) popup_power_off(button_press_secs_left(b, now));
+}
+
+// PRIMARY or SECONDARY. With only its press set, the action runs as the button
+// goes down and its keys can stay down with it. With a double press or a hold
+// too, button_press.h decides which one it was.
+struct GpioButton {
+    bool      was, swallowed, plain, held;
+    uint32_t  down_ms;
+    ButtonRun run;
+};
+
+static void gpio_button_tick(InputButton input, ButtonSlot slot, GpioButton* g, bool dismisses) {
+    const bool now = input_hal_is_held(input);
+    const PressSetup setup = press_setup(slot);
+    PressInput in = {};
+    in.down = now;
+    if (now != g->was) {
+        g->was = now;
+        if (now) {
+            g->swallowed = true;
+            if (idle_consume_wake_press()) {
+            // A firmware update's question takes the press; the rest of the
+            // update screen swallows it (no key, no alert dismissed behind it).
+            } else if (ota_button_press() || ota_ui_visible()) {
+            // No touchscreen: BOOT dismisses an active alert first and is not
+            // a push-to-talk press then.
+            } else if (dismisses && director_button(true)) {
+            } else {
+                g->swallowed = false;
+                g->held = false;
+                g->down_ms = millis();
+                g->plain = !setup.two && !setup.hold && !setup.counts_down;
+                if (g->plain) button_run_press(slot, &g->run, button_action_get(slot, BTN_PRESS), true);
+                if (!dismisses) director_button(false);
+            }
+        } else if (g->swallowed) {
+            g->swallowed = false;
+        } else {
+            button_run_release(slot, &g->run);
+            in.released = !g->plain;
+            in.pressed = !g->plain && !g->held;
+        }
+    } else if (now && !g->swallowed) {
+        button_run_tick(&g->run);
+        if (!g->plain && !g->held && (setup.hold || setup.counts_down) && millis() - g->down_ms >= PRESS_HOLD_MS) {
+            g->held = in.held = true;
+        }
+    }
+    press_run(slot, &g->run, setup, in);
+}
+
+// PWR on a board that switches itself off.
+static void pwr_button_tick(void) {
+    const PressSetup setup = press_setup(BTN_SLOT_PWR);
+    // Every edge is read each loop, so none is left over for later.
+    PressInput in = {};
+    in.pressed  = power_hal_pwr_pressed();
+    in.held     = power_hal_pwr_long_pressed();
+    in.released = power_hal_pwr_released();
+    if (ota_ui_visible()) {
+        if (in.pressed) ota_button_press();
+    } else if (in.pressed) {
+        if (idle_consume_wake_press()) in.pressed = false;
+        else director_button(false);
+    } else if (in.held && setup.counts_down) {
+        idle_consume_wake_press();   // the countdown needs a lit panel
+    }
+    ButtonRun run = {};
+    press_run(BTN_SLOT_PWR, &run, setup, in);
 }
 
 void loop() {
@@ -692,65 +781,20 @@ void loop() {
     //   PWR       → short press: its configured action (`k3`; default cycle
     //               brightness; always a tap, as the press registers on
     //               release); hold ~3s + release: pairing mode. On a board
-    //               that switches itself off: pwr_button.h
+    //               that switches itself off, the hold is an action too
+    //   Any of them can have a double press and a hold (`bg`): button_press.h
     // Any press also tells the director you're here (wakes the screensaver).
     // First press from sleep is consumed as a wake-only event by
     // idle_consume_wake_press(); the normal action fires from the second
     // press. Activity bookkeeping happens inside idle_consume_wake_press
     // so no separate idle_note_activity() call is needed here.
     {
-        static bool primary_was = false;
-        static bool primary_wake_swallowed = false;
-        static ButtonRun primary_run = {};
-        bool primary_now = input_hal_is_held(INPUT_BTN_PRIMARY);
-        if (primary_now != primary_was) {
-            if (primary_now) {
-                if (idle_consume_wake_press()) primary_wake_swallowed = true;
-                // A firmware update's question takes the press; the rest of
-                // the update screen swallows it (no key, no alert dismissed
-                // behind it).
-                else if (ota_button_press() || ota_ui_visible()) primary_wake_swallowed = true;
-                // No touchscreen: BOOT dismisses an active alert first and is
-                // not a push-to-talk press then.
-                else if (director_button(true)) primary_wake_swallowed = true;
-                else button_run_press(BTN_SLOT_PRIMARY, &primary_run, button_action_get(BTN_SLOT_PRIMARY), true);
-            } else {
-                if (primary_wake_swallowed) primary_wake_swallowed = false;
-                else                        button_run_release(BTN_SLOT_PRIMARY, &primary_run);
-            }
-            primary_was = primary_now;
-        } else if (primary_now) {
-            button_run_tick(&primary_run);
-        }
-
-        if (board_caps().button_count >= 2) {
-            static bool secondary_was = false;
-            static bool secondary_wake_swallowed = false;
-            static ButtonRun secondary_run = {};
-            bool secondary_now = input_hal_is_held(INPUT_BTN_SECONDARY);
-            if (secondary_now != secondary_was) {
-                if (secondary_now) {
-                    if (idle_consume_wake_press()) secondary_wake_swallowed = true;
-                    else if (ota_button_press() || ota_ui_visible()) secondary_wake_swallowed = true;
-                    else {
-                        button_run_press(BTN_SLOT_SECONDARY, &secondary_run, button_action_get(BTN_SLOT_SECONDARY), true);
-                        director_button(false);
-                    }
-                } else {
-                    if (secondary_wake_swallowed) secondary_wake_swallowed = false;
-                    else                          button_run_release(BTN_SLOT_SECONDARY, &secondary_run);
-                }
-                secondary_was = secondary_now;
-            } else if (secondary_now) {
-                button_run_tick(&secondary_run);
-            }
-        }
+        static GpioButton primary = {}, secondary = {};
+        gpio_button_tick(INPUT_BTN_PRIMARY, BTN_SLOT_PRIMARY, &primary, true);
+        if (board_caps().button_count >= 2) gpio_button_tick(INPUT_BTN_SECONDARY, BTN_SLOT_SECONDARY, &secondary, false);
 
         if (board_caps().power_off) {
-            if (pwr_button_tick()) {
-                ButtonRun pwr_run = {};
-                button_run_press(BTN_SLOT_PWR, &pwr_run, button_action_get(BTN_SLOT_PWR), false);
-            }
+            pwr_button_tick();
         } else if (power_hal_pwr_pressed()) {
             if (!idle_consume_wake_press() && !ota_button_press() && !ota_ui_visible()) {
                 // Counts as you being here. On a touchless board whose only
@@ -761,7 +805,7 @@ void loop() {
                 // as the app offers no PWR field there.
                 if (!director_button(board_caps().button_count == 0)) {
                     ButtonRun pwr_run = {};
-                    const int32_t action = board_caps().has_pwr_button ? button_action_get(BTN_SLOT_PWR)
+                    const int32_t action = board_caps().has_pwr_button ? button_action_get(BTN_SLOT_PWR, BTN_PRESS)
                                                                        : (int32_t)BTN_ACT_BRIGHTNESS;
                     button_run_press(BTN_SLOT_PWR, &pwr_run, action, false);
                 }
@@ -834,9 +878,12 @@ void loop() {
             if (usage.screensaver >= 0) screensaver_set(usage.screensaver);
             if (usage.tap_face >= 0)    tap_face_set(usage.tap_face != 0);
             if (usage.rotation >= -1)     rotation_set(usage.rotation);
-            if (usage.btn_primary >= 0)   button_action_set(BTN_SLOT_PRIMARY, usage.btn_primary);
-            if (usage.btn_secondary >= 0) button_action_set(BTN_SLOT_SECONDARY, usage.btn_secondary);
-            if (usage.btn_pwr >= 0)       button_action_set(BTN_SLOT_PWR, usage.btn_pwr);
+            if (usage.btn_primary >= 0)   button_action_set(BTN_SLOT_PRIMARY, BTN_PRESS, usage.btn_primary);
+            if (usage.btn_secondary >= 0) button_action_set(BTN_SLOT_SECONDARY, BTN_PRESS, usage.btn_secondary);
+            if (usage.btn_pwr >= 0)       button_action_set(BTN_SLOT_PWR, BTN_PRESS, usage.btn_pwr);
+            for (int i = 0; i < 6; i++)
+                if (usage.btn_gestures[i] >= 0)
+                    button_action_set((ButtonSlot)(i % 3), i < 3 ? BTN_DOUBLE : BTN_HOLD, usage.btn_gestures[i]);
             if (usage.has_theme) theme_set(usage.theme);
             if (usage.has_fable_color) fable_color_set(usage.fable_color);
             ui_update(&usage);
@@ -853,7 +900,7 @@ void loop() {
             if (usage.alert_msg[0]) {
                 device_console().println("attention — mascot");
                 idle_note_activity();
-                if (pwr_button.state != PWR_ST_COUNTDOWN) popup_hide();   // the message, not a bar over it
+                if (!power_off_counting()) popup_hide();   // the message, not a bar over it
                 director_alert(usage.alert_msg);
             }
             if (usage.alert_clear) director_alert_clear();

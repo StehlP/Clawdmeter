@@ -3,7 +3,7 @@
 //! Keys match `payload_parse()` in `firmware/src/payload.cpp`, in the order
 //! the old daemons wrote them, plus the Fable weekly % `wf`, the Codex keys
 //! `pv`, `rc`, `rx`, the additive fast-clock fields `a`, `e`, `es`, `n`, `rp`
-//! and the device settings `lv`, `aa`, `pm`, `ss`, `pk`, `ds`, `qs`, `qe`, `k1`–`k3`,
+//! and the device settings `lv`, `aa`, `pm`, `ss`, `pk`, `ds`, `qs`, `qe`, `k1`–`k3`, `bg`,
 //! `th`, `ro` and `fc` (old firmware ignores unknown keys).
 
 use chrono::{DateTime, Datelike, Months, TimeZone, Utc};
@@ -173,6 +173,11 @@ pub struct Payload {
     /// What a PWR short press does, like `k1`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub k3: Option<u32>,
+    /// What a double press and a hold of each button do
+    /// ([`crate::buttons::ButtonActions::gesture_codes`]). The device keeps
+    /// the last value it got.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
     /// The device's colours: 11 six-digit hex colours run together
     /// ([`crate::config::Palette::to_hex`]). The device keeps the last value
     /// it got.
@@ -194,7 +199,7 @@ pub struct Payload {
 pub const PAYLOAD_KEYS: &[&str] = &[
     "s", "sr", "w", "wr", "wf", "st", "acct", "pv", "an", "al", "rc", "rx", "tp", "pd", "rd", "t", "tf", "lt", "so",
     "wo", "c", "ok", "b", "m", "x", "a", "e", "es", "n", "ur", "rp", "lv", "aa", "pm", "rt", "ss", "pk", "ds", "qs",
-    "qe", "k1", "k2", "k3", "th", "fc", "ro",
+    "qe", "k1", "k2", "k3", "bg", "th", "fc", "ro",
 ];
 
 /// The fast-clock keys added in v0.4 (old firmware ignores them).
@@ -492,7 +497,11 @@ impl Payload {
             }
             data = p.to_json().into_bytes();
         }
-        // The unread dot can wait for the next write; the alert's text can't.
+        // What the device has stored, then the unread dot, can wait for the
+        // next write; the alert's text can't.
+        if data.len() > limit && p.bg.take().is_some() {
+            data = p.to_json().into_bytes();
+        }
         if data.len() > limit && p.ur.take().is_some() {
             data = p.to_json().into_bytes();
         }
@@ -925,6 +934,7 @@ mod tests {
             k1: Some(chord),
             k2: Some(chord),
             k3: Some(chord),
+            bg: Some("10f73".repeat(6)),
             th: Some(Palette::default()),
             ro: Some(-1),
             ..Default::default()
@@ -953,13 +963,14 @@ mod tests {
 
             let data = pl.encode(500);
             assert!(data.len() <= 500, "{} bytes", data.len());
-            // Everything as it was but the dates past the device's six and
-            // the unread dot.
+            // Everything as it was but the dates past the device's six, the
+            // stored button actions and the unread dot.
             let v: serde_json::Value = serde_json::from_slice(&data).unwrap();
             let kept = v["rx"].as_array().map(Vec::len);
             assert!(kept.is_none_or(|n| n >= RX_DEVICE_MAX), "{kept:?} dates");
             let ur = v["ur"].as_u64().map(|n| n as u8);
-            let sent = Payload { rx: pl.rx.clone().map(|rx| rx[..kept.unwrap()].to_vec()), ur, ..pl };
+            let bg = v["bg"].as_str().map(str::to_owned);
+            let sent = Payload { rx: pl.rx.clone().map(|rx| rx[..kept.unwrap()].to_vec()), ur, bg, ..pl };
             assert_eq!(String::from_utf8(data).unwrap(), sent.to_json());
         }
     }
@@ -1010,6 +1021,7 @@ mod tests {
             k1: Some(1),
             k2: Some(2),
             k3: Some(6),
+            bg: Some("00000".repeat(6)),
             th: Some(Palette::default()),
             fc: Some(Palette::default().fable()),
             ro: Some(-1),

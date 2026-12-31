@@ -73,6 +73,7 @@ struct UsageData {
     int32_t  btn_primary;    // `k1` PRIMARY button action (button_action.h); -1 = absent
     int32_t  btn_secondary;  // `k2` the same for SECONDARY; -1 = absent
     int32_t  btn_pwr;        // `k3` the same for a PWR short press; -1 = absent
+    int32_t  btn_gestures[6]; // `bg` their double presses, then their holds; -1 = absent
     bool     has_theme;      // `th` present and well-formed
     uint32_t theme[TH_COUNT];// `th` the palette, 0xRRGGBB per token (theme_palette.h)
     bool     has_fable_color;// `fc` present and well-formed

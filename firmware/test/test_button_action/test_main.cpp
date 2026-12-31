@@ -29,6 +29,8 @@ static void test_presets(void) {
     TEST_ASSERT_EQUAL(BTN_KIND_NEXT_ACCOUNT, button_action_decode(BTN_ACT_NEXT_ACCOUNT).kind);
     TEST_ASSERT_EQUAL(BTN_KIND_SOUNDS, button_action_decode(8).kind);
     TEST_ASSERT_EQUAL(BTN_KIND_SOUND_VOLUME, button_action_decode(9).kind);
+    TEST_ASSERT_EQUAL(BTN_KIND_SCREEN_OFF, button_action_decode(10).kind);
+    TEST_ASSERT_EQUAL(BTN_KIND_POWER_OFF, button_action_decode(11).kind);
 }
 
 static void test_chords(void) {

@@ -593,7 +593,7 @@ and character rules.
 | BOOT | By default, hold to send Space to the focused window, for Claude Code voice input. GPIO 0 on S3; GPIO 9 on C6. |
 | Secondary, where fitted | By default, send Shift+Tab to the focused window. S3 2.16: GPIO 18; C6 2.16: GPIO 10; LCD-1.54: GPIO 5. |
 | PWR, where software-controlled | Short press: by default, brightness. Hold about 3 seconds and release: clear pairing. |
-| PWR on the AMOLED 2.16 (S3) | Short press: by default, brightness. Double press: the screen goes dark until you touch it or press a button. Hold: a 3-second countdown, then the board switches off; let go to cancel. Press it again to switch on. |
+| PWR on the AMOLED 2.16 (S3) | Short press: by default, brightness. Double press: by default, the screen goes dark until you touch it or press a button. Hold: by default, a 3-second countdown, then the board switches off; let go to cancel. Press it again to switch on. |
 
 On the AMOLED 2.16 (S3) pairing is cleared by holding a finger on the pairing
 hint for 5 seconds, or with **Clear the board's pairing** in the app.
@@ -601,7 +601,11 @@ hint for 5 seconds, or with **Clear the board's pairing** in the app.
 Each button can do something else. **Controls** on the app's Device page
 shows your board's buttons as keys, in the order they sit on it and under
 their names there (on the 2.16: Left, PWR, Right), each with what it does.
-Click one to change it:
+Click one to change it. **Press**, **Double press** and **Long press** at the
+top of its editor each have their own action (PWR has the last two only on the
+AMOLED 2.16 S3; on other boards holding it clears the pairing). They need
+firmware that knows them; older firmware keeps to the press.
+
 
 - **Keys**: send Space, Shift+Tab, Tab, Enter or Esc. Space is held while you
   hold the button; the others are tapped once per press.
@@ -612,7 +616,9 @@ Click one to change it:
   chimes of the board and of the app on this computer; **Sound volume** steps
   the board's own chime, with the same kind of bar (a buzzer has no volume); **Next account** picks the next choice in the
   Overview's drop-down (offered once you have two or more accounts; the
-  board names it for a moment); **Nothing** leaves the button to wake the
+  board names it for a moment); **Screen off** turns the screen off until you
+  touch it or press a button; **Power off**, for a long press of PWR, switches
+  the board off after a countdown; **Nothing** leaves the button to wake the
   screen. Next account needs firmware with it: older firmware ignores it and
   the button keeps what it did before.
 - **Shortcut**: a keyboard shortcut of your own. Click the shortcut field
@@ -624,9 +630,15 @@ Click one to change it:
   pressed** keeps the keys down while you hold the button, for push to talk
   such as Teams' Ctrl+Space; otherwise they are tapped.
 
+A button with a double press set waits a moment for the second press before it
+acts on one. With a double or a long press set, one press taps its keys: for
+push to talk, give the long press Space, or keep the button to its press alone.
+If you take Power off away from PWR, holding it for about 8 seconds still cuts
+the power.
+
 PWR can only tap: a short press registers when you let go, so it has no
-Hold switch, and volume doesn't repeat on it. Holding PWR to clear the
-pairing works whatever its action. On boards without a touchscreen, the
+Hold switch, and volume doesn't repeat on it. Where holding PWR
+clears the pairing, it does so whatever its action. On boards without a touchscreen, the
 first press of BOOT (or of PWR, if it's the only button) during an alert
 dismisses the alert instead.
 

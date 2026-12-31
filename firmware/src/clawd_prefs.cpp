@@ -15,14 +15,16 @@
 #include <Arduino.h>
 #include "hal/console.h"
 
-// Per ButtonSlot: its NVS key and default (`k1`..`k3`).
-static const char* const BTN_KEYS[BTN_SLOT_COUNT] = { "btn_k1", "btn_k2", "btn_k3" };
-static const int32_t BTN_DEFAULTS[BTN_SLOT_COUNT] = {
-    BTN_ACT_PRIMARY_DEFAULT, BTN_ACT_SECONDARY_DEFAULT, BTN_ACT_PWR_DEFAULT,
+// Per ButtonGesture and ButtonSlot: its NVS key and default (`k1`..`k3`, `bg`).
+static const char* const BTN_KEYS[BTN_GESTURE_COUNT][BTN_SLOT_COUNT] = {
+    { "btn_k1", "btn_k2", "btn_k3" }, { "btn_d1", "btn_d2", "btn_d3" }, { "btn_h1", "btn_h2", "btn_h3" },
 };
-static int32_t btn_actions[BTN_SLOT_COUNT] = {
-    BTN_ACT_PRIMARY_DEFAULT, BTN_ACT_SECONDARY_DEFAULT, BTN_ACT_PWR_DEFAULT,
-};
+#define BTN_DEFAULT_TABLE { \
+    { BTN_ACT_PRIMARY_DEFAULT, BTN_ACT_SECONDARY_DEFAULT, BTN_ACT_PWR_DEFAULT }, \
+    { BTN_ACT_NONE, BTN_ACT_NONE, BTN_ACT_SCREEN_OFF }, \
+    { BTN_ACT_NONE, BTN_ACT_NONE, BTN_ACT_POWER_OFF } }
+static const int32_t BTN_DEFAULTS[BTN_GESTURE_COUNT][BTN_SLOT_COUNT] = BTN_DEFAULT_TABLE;
+static int32_t btn_actions[BTN_GESTURE_COUNT][BTN_SLOT_COUNT] = BTN_DEFAULT_TABLE;
 static DisplaySleepMode display_sleep = DISPLAY_SLEEP_OFF;
 static ResetTimeMode reset_time = RESET_TIME_COUNTDOWN;
 
@@ -44,8 +46,9 @@ void clawd_prefs_init(void) {
     const int saver = prefs.getUChar("ss_min", CLAWD_SCREENSAVER_DEFAULT_MIN);
     const bool tap = prefs.getUChar("tap_face", 1) != 0;
     const DisplaySleepMode sleep = display_sleep_mode_clamp(prefs.getUChar("disp_sleep", DISPLAY_SLEEP_OFF));
-    for (int i = 0; i < BTN_SLOT_COUNT; i++)
-        btn_actions[i] = button_action_clamp(prefs.getInt(BTN_KEYS[i], BTN_DEFAULTS[i]), BTN_DEFAULTS[i]);
+    for (int g = 0; g < BTN_GESTURE_COUNT; g++)
+        for (int i = 0; i < BTN_SLOT_COUNT; i++)
+            btn_actions[g][i] = button_action_clamp(prefs.getInt(BTN_KEYS[g][i], BTN_DEFAULTS[g][i]), BTN_DEFAULTS[g][i]);
     prefs.end();
     director_set_liveliness(clawd_liveliness_clamp(lively));
     director_set_attn_anim(clawd_attn_anim_clamp(attn));
@@ -59,7 +62,7 @@ void clawd_prefs_init(void) {
                   "face on tap %s, display sleep %d, rotation %d, buttons 0x%lx 0x%lx 0x%lx\n",
                   clawd_liveliness(), clawd_attn_anim(), pace ? "on" : "off", (int)reset, clawd_screensaver(), tap ? "on" : "off",
                   (int)display_sleep_get(), (int)rotation_get(),
-                  (unsigned long)btn_actions[0], (unsigned long)btn_actions[1], (unsigned long)btn_actions[2]);
+                  (unsigned long)btn_actions[BTN_PRESS][0], (unsigned long)btn_actions[BTN_PRESS][1], (unsigned long)btn_actions[BTN_PRESS][2]);
 }
 
 // The palette is kept as its `th` hex string.
@@ -222,20 +225,25 @@ uint8_t display_turn_of_quadrant(uint8_t q) {
 // Boards whose quadrant 0 is upright and whose quadrants count clockwise.
 __attribute__((weak)) uint8_t imu_hal_fixed_quadrant(uint8_t turns_cw) { return turns_cw; }
 
-void button_action_set(ButtonSlot slot, int32_t action) {
-    if (slot < 0 || slot >= BTN_SLOT_COUNT) return;
-    action = button_action_clamp(action, BTN_DEFAULTS[slot]);
-    if (action == btn_actions[slot]) return;
-    btn_actions[slot] = action;
-    Preferences prefs;
-    prefs.begin("clawdmeter", false);
-    prefs.putInt(BTN_KEYS[slot], action);
-    prefs.end();
-    device_console().printf("Button %d action: 0x%lx\n", (int)slot + 1, (unsigned long)action);
+static bool button_known(ButtonSlot slot, ButtonGesture g) {
+    return slot >= 0 && slot < BTN_SLOT_COUNT && g >= 0 && g < BTN_GESTURE_COUNT;
 }
 
-int32_t button_action_get(ButtonSlot slot) {
-    return (slot >= 0 && slot < BTN_SLOT_COUNT) ? btn_actions[slot] : BTN_ACT_NONE;
+void button_action_set(ButtonSlot slot, ButtonGesture g, int32_t action) {
+    if (!button_known(slot, g)) return;
+    action = button_action_clamp(action, BTN_DEFAULTS[g][slot]);
+    if (action == btn_actions[g][slot]) return;
+    btn_actions[g][slot] = action;
+    Preferences prefs;
+    prefs.begin("clawdmeter", false);
+    prefs.putInt(BTN_KEYS[g][slot], action);
+    prefs.end();
+    static const char* const NAMES[BTN_GESTURE_COUNT] = { "press", "double press", "hold" };
+    device_console().printf("Button %d %s: 0x%lx\n", (int)slot + 1, NAMES[g], (unsigned long)action);
+}
+
+int32_t button_action_get(ButtonSlot slot, ButtonGesture g) {
+    return button_known(slot, g) ? btn_actions[g][slot] : (int32_t)BTN_ACT_NONE;
 }
 
 // Kept apart from the palette, as its own `fc`.
