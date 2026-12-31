@@ -130,11 +130,11 @@ The app writes one complete JSON object per write to RX
   with `pv`, and the Codex screen never draws the strip.
 - Attention: `b` (alert chime), `m` (ASCII message), `x` (clear).
 - Fast clock: `a` (activity 0–3), `e` + `es` (event `p`/`s`/`b` and its
-  sequence), `n` (active sessions). `rp:1` marks the usage numbers as a replay
+  sequence), `n` (active sessions), `ur` (1 = a finished chat not seen yet, the blue dot). `rp:1` marks the usage numbers as a replay
   (heartbeats and writes between polls): the rate math and reset detector skip
   them, but a new `es` in the same write still fires.
 - Device settings, on every data payload: `k1`/`k2`/`k3` (what the
-  primary, secondary and PWR buttons do: presets 0–7, keyboard shortcuts
+  primary, secondary and PWR buttons do: presets 0–9, keyboard shortcuts
   and media keys as bit fields, `button_action.h`), `lv` (liveliness 1–5), `aa`
   (attention animation seconds: 120, 30, 10, 0 = off; only his animation,
   not the alert), `pm` (pace marker on the usage bars, `pace.h`), `rt`
@@ -164,7 +164,9 @@ The app writes one complete JSON object per write to RX
 - Device → app: `0x01` on REQ (`…-0004`) when it has no data yet;
   `{"dismiss":true}` on TX (`…-0003`) when a tap or the 2-minute timeout ends
   an alert; `{"next":true}` on TX when a Next account button (preset 7) is
-  pressed, and the app saves the next `device_account`. The app clears its own alert and doesn't echo a clear back. Alerts
+  pressed, and the app saves the next `device_account`;
+  `{"mute":true|false}` on TX, once per connection and when a button switches
+  the sounds (preset 8), which silences the app's own chime too. The app clears its own alert and doesn't echo a clear back. Alerts
   nobody clears expire in the app after 2 minutes (a test alert after 30 s);
   if the device still shows one, the app sends `x`.
 

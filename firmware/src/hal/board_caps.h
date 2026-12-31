@@ -60,7 +60,14 @@ struct BoardCaps {
                              // paired host's cached handles stay valid (ble.cpp).
     bool    ble_power_save;  // request idle radio latency and lower TX power
     uint16_t loop_ms;        // the main loop's delay in ms; 0 = the 5 ms default
+    void (*power_off)(void); // switches the board off, or null. With it (and a
+                             // touchscreen) PWR darkens the panel on a double
+                             // press and turns the board off on a hold
+                             // (pwr_button.h); pairing is the touch hold.
 };
+
+// Pairing by holding a finger on the hint, not by holding PWR.
+inline bool board_pairs_by_touch(const BoardCaps& c) { return !c.has_pwr_button || c.power_off; }
 
 inline uint16_t board_loop_ms(const BoardCaps& c) { return c.loop_ms ? c.loop_ms : 5; }
 

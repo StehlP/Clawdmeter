@@ -255,9 +255,14 @@ pub struct Engine {
     missing_folders: Vec<PathBuf>,
     /// A new alert should chime on this computer (`desktop_chime`).
     desktop_chime_due: bool,
+    /// The board's sounds were switched off there: this computer's chime is too.
+    device_muted: bool,
     /// Sessions whose finished turn alerted, until their next prompt: the
     /// idle reminder a minute later would only repeat it.
     announced: HashSet<String>,
+    /// Finished chats not seen since: until their next prompt, or a Claude
+    /// window in front (which one it shows can't be told).
+    unread: HashSet<String>,
     /// When the last alert came in.
     last_alert_at: Option<SystemTime>,
 }
@@ -324,7 +329,9 @@ impl Engine {
             claude_found: true,
             missing_folders: Vec::new(),
             desktop_chime_due: false,
+            device_muted: false,
             announced: HashSet::new(),
+            unread: HashSet::new(),
             last_alert_at: None,
         }
     }
@@ -417,6 +424,7 @@ impl Engine {
         match self.activity.ingest(ev) {
             Signal::Prompt { .. } => {
                 self.announced.remove(&ev.session);
+                self.mode_changed |= self.unread.remove(&ev.session) && self.unread.is_empty();
                 if self.attention.prompted(&ev.session) {
                     self.desktop_chime_due = false;
                 }
@@ -467,19 +475,29 @@ impl Engine {
     }
 
     fn done_alert(&mut self, session: String, at: SystemTime) {
+        self.mode_changed |= self.unread.is_empty();
+        self.unread.insert(session.clone());
         let alert = Alert { message: String::new(), session, kind: AlertKind::Done, at };
         self.on_attention(Some(alert), &HashMap::new());
     }
 
     /// The Claude app's window is in front: a "done" alert has been seen.
     pub fn on_app_in_front(&mut self, now: SystemTime) -> bool {
+        self.mode_changed |= !self.unread.is_empty();
+        self.unread.clear();
         self.attention.seen(now)
     }
 
     /// A new alert went up since the last call and `desktop_chime` is on:
     /// play the chime on this computer.
     pub fn take_desktop_chime(&mut self) -> bool {
-        std::mem::take(&mut self.desktop_chime_due)
+        std::mem::take(&mut self.desktop_chime_due) && !self.device_muted
+    }
+
+    /// The board says whether its sounds are off: on each connection, and
+    /// when a button changes it.
+    pub fn on_device_muted(&mut self, muted: bool) {
+        self.device_muted = muted;
     }
 
     /// End an alert past its time to live (see [`AttentionState::expire`]).
@@ -1080,6 +1098,8 @@ impl Engine {
         if att.clear {
             payload.x = Some(1);
         }
+        // Not only with hooks: the Claude app's chats run none.
+        payload.ur = (self.settings.alert_on.done && !self.unread.is_empty()).then_some(1);
         if hooks {
             payload.a = Some(level);
             payload.n = Some(sessions);
@@ -1524,6 +1544,12 @@ mod tests {
         // The test alert chimes, so the setting can be tried.
         e.on_attention(Some(alert(crate::attention::TEST_SESSION, AlertKind::Permission)), &HashMap::new());
         assert!(e.take_desktop_chime());
+        // Sounds off on the board: silent here too, and nothing saved up.
+        e.on_device_muted(true);
+        e.on_attention(Some(alert("d", AlertKind::Permission)), &HashMap::new());
+        assert!(!e.take_desktop_chime());
+        e.on_device_muted(false);
+        assert!(!e.take_desktop_chime());
     }
 
     #[test]
@@ -1578,6 +1604,30 @@ mod tests {
         e.on_turn_done("a", at);
         e.on_hook_event(&HookEvent { session: "a".into(), ..ev(T0, "UserPromptSubmit") }, T0);
         assert!(!e.status(T0).attention && !e.take_desktop_chime());
+    }
+
+    // The device's blue dot outlives the alert: it stays until the chat's
+    // next prompt, or until Claude is in front.
+    #[test]
+    fn a_finished_chat_stays_unread_until_seen() {
+        let at = SystemTime::now();
+        let mut e = Engine::new(settings("alert_on = done\n"));
+        e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
+        assert_eq!(write(&mut e, T0).unwrap().payload.ur, None);
+        e.on_turn_done("a", at);
+        e.on_turn_done("b", at);
+        assert_eq!(write(&mut e, T0 + 2).unwrap().payload.ur, Some(1));
+        e.on_device_dismissed();
+        let prompt = |s: &str, t| HookEvent { session: s.into(), ..ev(t, "UserPromptSubmit") };
+        e.on_hook_event(&prompt("a", T0 + 4), T0 + 4);
+        assert_eq!(write(&mut e, T0 + 4).unwrap().payload.ur, Some(1), "b hasn't been seen");
+        e.on_hook_event(&prompt("b", T0 + 6), T0 + 6);
+        assert_eq!(write(&mut e, T0 + 6).unwrap().payload.ur, None);
+        e.on_turn_done("a", at + Duration::from_secs(60));
+        assert_eq!(write(&mut e, T0 + 8).unwrap().payload.ur, Some(1));
+        e.on_device_dismissed();
+        e.on_app_in_front(at + Duration::from_secs(90));
+        assert_eq!(write(&mut e, T0 + 10).unwrap().payload.ur, None, "goes out at once");
     }
 
     #[test]

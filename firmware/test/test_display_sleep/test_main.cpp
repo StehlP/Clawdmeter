@@ -162,6 +162,15 @@ static void test_an_update_screen_keeps_the_panel_lit(void) {
     TEST_ASSERT_TRUE(display_sleep_wanted(&in));
 }
 
+static void test_a_button_darkens_it_until_a_touch(void) {
+    DisplaySleepInputs in = plugged_in(DISPLAY_SLEEP_OFF);
+    in.input_idle_ms = 0;           // the press itself is no reason to light it
+    in.asked_dark = true;
+    TEST_ASSERT_TRUE(display_sleep_wanted(&in));
+    in.update_on_screen = true;     // its question has to be seen
+    TEST_ASSERT_FALSE(display_sleep_wanted(&in));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_mode_clamp);
@@ -176,5 +185,6 @@ int main(int, char**) {
     RUN_TEST(test_with_computer_follows_the_link);
     RUN_TEST(test_the_idle_timeout_still_runs_under_either);
     RUN_TEST(test_an_update_screen_keeps_the_panel_lit);
+    RUN_TEST(test_a_button_darkens_it_until_a_touch);
     return UNITY_END();
 }

@@ -53,6 +53,7 @@ struct DisplaySleepInputs {
     bool     computer_linked;       // the computer holds the BLE link
     uint32_t computer_gone_ms;      // how long the link has been down; unused while linked
     bool     update_on_screen;      // the firmware-update screen is up (ota_ui.h)
+    bool     asked_dark;            // a button darkened it, until a touch or a press
 };
 
 // Whether the panel should be dark.

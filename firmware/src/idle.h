@@ -29,6 +29,10 @@ void idle_set_awake_brightness(uint8_t level);
 // activity, so callers don't need a separate idle_note_activity() call.
 bool idle_consume_wake_press(void);
 
+// Darken the panel now, until a touch or a button: prompts and alerts leave
+// it dark. A firmware update's question still lights it.
+void idle_sleep_now(void);
+
 // Touch should NOT count as activity (avoids accidental wakes from pets,
 // sleeves, etc.). Callers use this to silently drop touch events while the
 // panel is dark.

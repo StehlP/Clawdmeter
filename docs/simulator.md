@@ -39,7 +39,7 @@ The simulator HAL and Arduino shims live in `firmware/src/boards/sim/`.
 | 1–9 | Jump to the corresponding state, if present, and pause. |
 | D | Toggle the simulated Bluetooth connection. |
 | B / N, held | Primary / secondary hardware button. |
-| P | PWR button. Hold about 3 seconds and release for the pairing gesture. |
+| P | PWR button. Hold about 3 seconds and release for the pairing gesture. With `SIM_POWER_OFF=1` it behaves as on the AMOLED 2.16: double press for a dark panel, hold for the power-off countdown. |
 | C | Toggle charging. |
 | U | Toggle USB-only power with no battery. |
 | − / = | Lower / raise battery level by 5 percentage points. |

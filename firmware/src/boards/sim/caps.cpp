@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "../../hal/board_caps.h"
@@ -10,6 +11,9 @@
 // corners outside the circle are drawn as a grey bezel). SIM_BUTTONS=0|1|2 plays
 // a board with no buttons / BOOT only / BOOT + secondary. SIM_MONO=1 plays a
 // 1-bit panel (the window shows what it prints: black ink on white paper).
+// SIM_POWER_OFF=1 plays a board that switches itself off (AMOLED-2.16).
+static void power_off(void) { printf("[sim] power off\n"); }
+
 static BoardCaps make_caps(void) {
     BoardCaps caps = {
     .name = BOARD_NAME,
@@ -30,6 +34,8 @@ static BoardCaps make_caps(void) {
     if (no_pwr && *no_pwr && *no_pwr != '0') caps.has_pwr_button = false;
     const char* no_touch = getenv("SIM_NO_TOUCH");
     if (no_touch && *no_touch && *no_touch != '0') caps.has_touch = false;
+    const char* off = getenv("SIM_POWER_OFF");
+    if (off && *off && *off != '0') caps.power_off = power_off;
     const char* minimal = getenv("SIM_MINIMAL");
     if (minimal && *minimal && *minimal != '0') caps.minimal_ui = true;
     const char* buttons = getenv("SIM_BUTTONS");

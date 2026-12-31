@@ -28,6 +28,7 @@ struct Layout {
     // right, the clock (or "Usage") between them.
     bool    small_icons;             // 40 px Clawd slot (else 80)
     int16_t logo_x, logo_y;          // Clawd slot, top-left
+    int16_t dot_x, dot_y, dot_d;     // unread dot, a badge on the slot's top right corner
     int16_t batt_w;                  // battery icon size: LAYOUT_BATT_W, _MID or _SMALL
     int16_t batt_x, batt_y;          // battery icon, top-left
     // The charge ("87%") left of the icon, per clock format like title_font:

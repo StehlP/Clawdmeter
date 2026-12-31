@@ -698,6 +698,9 @@ Layout layout_compute(const LayoutShape& shape) {
     }
     fit_title(L, *c);
     fit_batt_pct(L);
+    L.dot_d = L.small_icons ? 8 : 14;
+    L.dot_x = L.logo_x + logo_w(L) - L.dot_d;
+    L.dot_y = L.logo_y;
     fit_pairing(L, *d);
     fit_period(L);
     fit_resets(L);

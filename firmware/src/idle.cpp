@@ -28,6 +28,7 @@ static QuietHours quiet_hours = { 0, 0 };
 static uint32_t   quiet_hours_set_ms = 0;
 static bool       computer_linked = false;
 static uint32_t   computer_gone_since_ms = 0;
+static bool       asked_dark = false;     // idle_sleep_now()
 
 static uint8_t panel_level = DISPLAY_DEFAULT_BRIGHTNESS;   // what idle last set
 
@@ -84,6 +85,7 @@ void idle_note_activity(void) {
 bool idle_consume_wake_press(void) {
     const uint32_t now = millis();
     last_activity_ms = last_input_ms = now;
+    asked_dark = false;
     if (state == STATE_ASLEEP || state == STATE_FADING_OUT) {
         begin_fade(awake_brightness, now);
         state = STATE_FADING_IN;
@@ -93,6 +95,8 @@ bool idle_consume_wake_press(void) {
     // half-wake half-action surprise.
     return state == STATE_FADING_IN;
 }
+
+void idle_sleep_now(void) { asked_dark = true; }
 
 bool idle_is_asleep(void) {
     return state == STATE_ASLEEP || state == STATE_FADING_OUT;
@@ -119,6 +123,7 @@ void idle_tick(void) {
         computer_linked,
         now - computer_gone_since_ms,
         ota_ui_visible(),
+        asked_dark,
     };
     const bool want_dark = display_sleep_wanted(&in);
 

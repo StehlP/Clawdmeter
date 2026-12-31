@@ -658,6 +658,10 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                         engine.on_device_dismissed();
                     }
                     DeviceEvent::NextAccount => next_device_account(&paths, &mut engine, &mut claude, now),
+                    DeviceEvent::Muted(muted) => {
+                        log::info!("sounds {} on the device", if muted { "off" } else { "on" });
+                        engine.on_device_muted(muted);
+                    }
                     DeviceEvent::Ack => {}
                 }
             }

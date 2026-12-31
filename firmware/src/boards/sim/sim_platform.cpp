@@ -108,7 +108,7 @@ void sim_pump(void) {
     }
 
     // SIM_CMDS="ms:cmd;ms:cmd" — scripted input at those times. `pwr` is a
-    // PWR short press, `prompt` / `stop` a hook event (keys e / t), `alert`
+    // PWR short press, `pwr_down` / `pwr_up` its two halves, `prompt` / `stop` a hook event (keys e / t), `alert`
     // toggles an attention alert / clear (key m), `link` the BLE link (key d); anything
     // else is typed as a serial command line (e.g. `clawd lurk`).
     {
@@ -128,6 +128,8 @@ void sim_pump(void) {
             const char* c = colon + 1;
             printf("[%lu] sim: %s\n", (unsigned long)millis(), c);
             if (strcmp(c, "pwr") == 0)         { edge_pressed = true; edge_released = true; }
+            else if (strcmp(c, "pwr_down") == 0) sim_set_pwr(true);
+            else if (strcmp(c, "pwr_up") == 0)   sim_set_pwr(false);
             else if (strcmp(c, "prompt") == 0)   sim_inject_event('p');
             else if (strcmp(c, "stop") == 0)     sim_inject_event('s');
             else if (strcmp(c, "alert") == 0)    sim_inject_alert_toggle();

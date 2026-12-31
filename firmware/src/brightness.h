@@ -1,10 +1,11 @@
 #pragma once
 #include <stdint.h>
 
-// User-controlled display brightness, persisted to NVS. The middle (PWR)
-// button short-press cycles through the levels via brightness_cycle().
+// User-controlled display brightness in percent, persisted to NVS. A button
+// steps it in tens; the bar it brings up (popup.h) takes any level.
 // idle owns the actual panel brightness, so this routes the chosen level
 // through idle_set_awake_brightness().
-void    brightness_init(void);    // load saved level from NVS and apply
-void    brightness_cycle(void);   // advance to next level, save, apply
-uint8_t brightness_get(void);     // current PWM level (0..255)
+void brightness_init(void);                  // load the saved level and apply it
+void brightness_step(void);                  // the next ten, saved
+void brightness_set(int pct, bool save);     // BRIGHTNESS_MIN..100
+int  brightness_get(void);

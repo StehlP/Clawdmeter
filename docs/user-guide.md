@@ -556,6 +556,11 @@ prompt), **MCP request!** or **Check Claude Code** (another kind of
 notification). Notifications that need nothing from you, such as a background
 session that finished or failed, don't alert. The test alert says **Clawdmeter test alert**.
 
+With the **done** alert on, a blue dot by Clawd means a chat has finished and
+you haven't been back to it: it stays after the alert ends, until your next
+message in that chat or until the Claude app's window is in front (Windows;
+the app can't tell which chat that window shows).
+
 A tap or the device's two-minute timeout dismisses the alert on the device
 and tells the app to clear it from the tray too. Answering also clears the
 alert through hooks. Uncleared app alerts expire after 2 minutes too; test
@@ -584,6 +589,10 @@ and character rules.
 | BOOT | By default, hold to send Space to the focused window, for Claude Code voice input. GPIO 0 on S3; GPIO 9 on C6. |
 | Secondary, where fitted | By default, send Shift+Tab to the focused window. S3 2.16: GPIO 18; C6 2.16: GPIO 10; LCD-1.54: GPIO 5. |
 | PWR, where software-controlled | Short press: by default, brightness. Hold about 3 seconds and release: clear pairing. |
+| PWR on the AMOLED 2.16 (S3) | Short press: by default, brightness. Double press: the screen goes dark until you touch it or press a button. Hold: a 3-second countdown, then the board switches off; let go to cancel. Press it again to switch on. |
+
+On the AMOLED 2.16 (S3) pairing is cleared by holding a finger on the pairing
+hint for 5 seconds, or with **Clear the board's pairing** in the app.
 
 Each button can do something else. **Controls** on the app's Device page
 shows your board's buttons as keys, in the order they sit on it and under
@@ -594,8 +603,10 @@ Click one to change it:
   hold the button; the others are tapped once per press.
 - **Media**: Play/Pause, Previous, Next, Volume down, Volume up or Mute.
   Volume repeats while you hold the button.
-- **Other**: **Brightness** cycles the screen brightness, so a board without
-  a PWR button can have one; **Next account** picks the next choice in the
+- **Other**: **Brightness** steps the screen brightness by 10% and brings up
+  a bar you can drag on a touchscreen; **Sounds on/off** switches off the
+  chimes of the board and of the app on this computer; **Sound volume** steps
+  the board's own chime, with the same kind of bar (a buzzer has no volume); **Next account** picks the next choice in the
   Overview's drop-down (offered once you have two or more accounts; the
   board names it for a moment); **Nothing** leaves the button to wake the
   screen. Next account needs firmware with it: older firmware ignores it and
@@ -745,6 +756,7 @@ the selected reading is stale, allowing the device to show the loss of fresh dat
 clawdmeter                      Run the tray app
 clawdmeter --daemon             Run without a tray or window
 clawdmeter --once               Read usage once and print the payload; no Bluetooth
+clawdmeter --open               Run the tray app and open its window
 clawdmeter --window [PAGE]       Open overview, device, flash, accounts, hooks, settings, update, or setup
 clawdmeter --ports              List attached Espressif USB ports
 clawdmeter --info PORT          Read the board and firmware version over USB

@@ -26,6 +26,9 @@
 #include "clawd_prefs.h"
 #include "perf.h"
 #include "pair_hold.h"
+#include "popup.h"
+#include "pwr_button.h"
+#include "sounds.h"
 #include "ota.h"
 #include "ota_ui.h"
 #include "display_geometry.h"
@@ -35,6 +38,7 @@
 #include "hal/touch_hal.h"
 #include "hal/input_hal.h"
 #include "button_action.h"
+#include "level_step.h"
 #include "hal/power_hal.h"
 #include "hal/imu_hal.h"
 #include "hal/sound_hal.h"
@@ -168,7 +172,8 @@ static void send_screenshot() {
 
     // The update screen covers everything from the top layer, which a
     // snapshot of the active screen leaves out.
-    lv_obj_t* shown = ota_ui_visible() ? lv_layer_top() : lv_screen_active();
+    // So does a button's bar, alone.
+    lv_obj_t* shown = ota_ui_visible() || popup_takes_taps() ? lv_layer_top() : lv_screen_active();
     lv_result_t res = lv_snapshot_take_to_draw_buf(shown, LV_COLOR_FORMAT_RGB565, &draw_buf);
     if (res != LV_RESULT_OK) {
         heap_caps_free(sbuf);
@@ -338,6 +343,7 @@ static void check_serial_cmd() {
 // rebuild everything laid out from the size, in place. BLE, the data and the
 // settings are untouched.
 static void relayout(void) {
+    popup_hide();
     ui_relayout();          // meters, corner mascot, performer
     director_relayout();    // face, and every beat back to rest
     ota_ui_relayout();      // the update overlay, if built
@@ -434,6 +440,7 @@ void setup() {
 }
 
 static ble_state_t last_ble_state = BLE_STATE_INIT;
+static bool mute_told = false;   // this connection knows whether the sounds are off
 static int shown_group = 0;   // mood group last logged
 
 // Hold-to-pair gesture: hold the PWR button ~3s, then RELEASE → clear all BLE
@@ -490,16 +497,67 @@ static void pair_tick(void) {
     }
 }
 
-// Boards without a PWR button: a 5 s touch hold on the pairing hint clears
+static PwrButton pwr_button = {};
+
+// PWR on a board that switches itself off (pwr_button.h). True when its
+// action should run.
+static bool pwr_button_tick(void) {
+    // Every edge is read each loop, so none is left over for later.
+    const bool pressed  = power_hal_pwr_pressed();
+    const bool held     = power_hal_pwr_long_pressed();
+    const bool released = power_hal_pwr_released();
+    // A firmware update's question takes the press, and its screen the hold.
+    if (ota_ui_visible()) {
+        if (pwr_button.state != PWR_ST_IDLE) popup_hide();
+        pwr_button = PwrButton{};
+        if (pressed) ota_button_press();
+        return false;
+    }
+    if (pressed && idle_consume_wake_press()) return false;
+    if (held) idle_consume_wake_press();   // the countdown needs a lit panel
+    if (pressed) director_button(false);
+    const uint32_t now = millis();
+    switch (pwr_button_step(&pwr_button, pressed, held, released, popup_brightness_visible(), now)) {
+    case PWR_PRESS:
+        return true;
+    case PWR_DOUBLE_PRESS:
+        device_console().println("PWR: double press, panel dark until a touch");
+        popup_hide();
+        idle_sleep_now();
+        break;
+    case PWR_COUNTING:
+        device_console().println("PWR: held, turning off in 3 s");
+        break;
+    case PWR_CANCELLED:
+        device_console().println("PWR: let go, staying on");
+        popup_hide();
+        break;
+    case PWR_COUNTED:
+        idle_sleep_now();
+        break;
+    case PWR_OFF:
+        device_console().println("PWR: off");
+        device_console().flush();
+        board_caps().power_off();
+        popup_hide();   // still here: the board didn't switch off
+        break;
+    case PWR_NOTHING:
+        break;
+    }
+    if (pwr_button.state == PWR_ST_COUNTDOWN) popup_power_off(pwr_button_secs_left(&pwr_button, now));
+    return false;
+}
+
+// Boards that don't pair with PWR: a 5 s touch hold on the pairing hint clears
 // the bonds (pair_hold.h). Only counts while the hint is what you see.
 static PairHold touch_hold = { PAIR_HOLD_UP, false, 0 };
 
 static void touch_pair_tick(void) {
-    if (board_caps().has_pwr_button) return;
+    if (!board_pairs_by_touch(board_caps())) return;
     // Taps on the hint don't make Clawd peek (the face would cover it).
     director_set_pairing_touch(ui_pair_hint_visible());
     const bool enabled = ui_pair_hint_visible() && director_room() == ROOM_METERS && !idle_is_asleep() &&
-                         !ota_ui_visible();   // the update screen covers the hint
+                         !ota_ui_visible() && !popup_takes_taps();   // they cover the hint
     switch (pair_hold_step(&touch_hold, enabled, touch_down, millis())) {
     case PAIR_HOLD_HOLDING:
         device_console().println("Pair: touch hold, keep holding to clear the pairing");
@@ -560,8 +618,24 @@ static void button_run_press(ButtonSlot slot, ButtonRun* r, int32_t action, bool
         }
         break;
     case BTN_KIND_BRIGHTNESS:
-        brightness_cycle();
+        brightness_step();
+        popup_brightness();
         break;
+    case BTN_KIND_SOUNDS:
+        sounds_set_on(!sounds_on());
+        popup_sounds();
+        ble_send_mute(!sounds_on());   // the computer's chime follows
+        if (sounds_on()) sounds_preview();
+        break;
+    case BTN_KIND_SOUND_VOLUME: {
+        const bool was_off = !sounds_on();
+        // The first press after "off" brings the sounds back as they were.
+        sounds_set_volume(was_off ? sounds_volume() : level_step_down(sounds_volume()), true);
+        if (was_off) ble_send_mute(false);
+        popup_volume();
+        sounds_preview();
+        break;
+    }
     case BTN_KIND_NEXT_ACCOUNT:
         // The app picks the account and sends its numbers (and name, `an`).
         ble_send_next_account();
@@ -599,6 +673,8 @@ void loop() {
     power_hal_tick();
     imu_hal_tick();
     sound_hal_tick();
+    sounds_tick();
+    popup_tick();
     performer_tick();
     mascot_tick();
     director_tick();
@@ -615,7 +691,8 @@ void loop() {
     //               if the board has one)
     //   PWR       → short press: its configured action (`k3`; default cycle
     //               brightness; always a tap, as the press registers on
-    //               release); hold ~3s + release: pairing mode
+    //               release); hold ~3s + release: pairing mode. On a board
+    //               that switches itself off: pwr_button.h
     // Any press also tells the director you're here (wakes the screensaver).
     // First press from sleep is consumed as a wake-only event by
     // idle_consume_wake_press(); the normal action fires from the second
@@ -669,7 +746,12 @@ void loop() {
             }
         }
 
-        if (power_hal_pwr_pressed()) {
+        if (board_caps().power_off) {
+            if (pwr_button_tick()) {
+                ButtonRun pwr_run = {};
+                button_run_press(BTN_SLOT_PWR, &pwr_run, button_action_get(BTN_SLOT_PWR), false);
+            }
+        } else if (power_hal_pwr_pressed()) {
             if (!idle_consume_wake_press() && !ota_button_press() && !ota_ui_visible()) {
                 // Counts as you being here. On a touchless board whose only
                 // button this is, it dismisses an active alert first; else it
@@ -686,7 +768,7 @@ void loop() {
             }
         }
 
-        pair_tick();
+        if (!board_caps().power_off) pair_tick();
         touch_pair_tick();
     }
 
@@ -694,6 +776,8 @@ void loop() {
     if (bs != last_ble_state) {
         last_ble_state = bs;
         idle_set_computer_linked(bs == BLE_STATE_CONNECTED);
+        mute_told = false;
+        if (bs != BLE_STATE_CONNECTED) ui_set_unread(false);   // only the computer knows
         ui_update_ble_status(bs, ble_get_device_name(), ble_get_mac_address());
     }
 
@@ -735,15 +819,15 @@ void loop() {
             // 5-hour session limit refilled → ding so the user knows they can
             // use Claude again (no-op on boards without sound). Gated on the
             // app's opt-in `c` (reset_chime); the `chime` serial cmd ignores it.
-            if (session_reset && usage.chime && !idle_in_quiet_hours()) {
+            if (session_reset && usage.chime) {
                 device_console().println("session reset detected — chime");
-                sound_hal_chime();
+                sounds_chime();
             }
             // Claude Code hook fired on the host: the same ding. Not gated on
             // `c`: the app only sets `b` when its alert chime is on.
-            if (usage.beep && !idle_in_quiet_hours()) {
+            if (usage.beep) {
                 device_console().println("attention — chime");
-                sound_hal_chime();
+                sounds_chime();
             }
             if (usage.pace_marker >= 0) pace_marker_set(usage.pace_marker != 0);
             if (usage.reset_time >= 0)  reset_time_set((ResetTimeMode)usage.reset_time);
@@ -756,6 +840,7 @@ void loop() {
             if (usage.has_theme) theme_set(usage.theme);
             if (usage.has_fable_color) fable_color_set(usage.fable_color);
             ui_update(&usage);
+            if (usage.ok) ui_set_unread(usage.unread);
             // A prompt (or you're back after a gap): you're at the computer,
             // so a dimmed or dark panel wakes before Clawd notices you. A
             // Stop or tool activity doesn't: Claude working alone isn't you.
@@ -768,6 +853,7 @@ void loop() {
             if (usage.alert_msg[0]) {
                 device_console().println("attention — mascot");
                 idle_note_activity();
+                if (pwr_button.state != PWR_ST_COUNTDOWN) popup_hide();   // the message, not a bar over it
                 director_alert(usage.alert_msg);
             }
             if (usage.alert_clear) director_alert_clear();
@@ -775,6 +861,9 @@ void loop() {
                 device_console().printf("usage rate: group %d -> %d (s=%.2f%%)\n",
                     g_before, g_after, usage.session_pct);
             ble_send_ack();
+            // Once per connection: the app doesn't keep it over a restart.
+            if (!mute_told) ble_send_mute(!sounds_on());
+            mute_told = true;
         } else {
             ble_send_nack();
         }

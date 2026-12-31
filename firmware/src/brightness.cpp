@@ -1,40 +1,40 @@
 #include "brightness.h"
 #include "idle.h"
+#include "level_step.h"
 #include <Preferences.h>
 #include <Arduino.h>
 #include "hal/console.h"
 
-// Four-step ramp. The default (index 2) is 200 — identical to the prior
-// hard-coded DISPLAY_DEFAULT_BRIGHTNESS, so cycling is purely additive.
-static const uint8_t LEVELS[] = {64, 128, 200, 255};
-#define LEVELS_COUNT (sizeof(LEVELS) / sizeof(LEVELS[0]))
-#define DEFAULT_IDX  2
+#define BRIGHTNESS_DEFAULT 80
 
-static uint8_t cur_idx = DEFAULT_IDX;
+static int pct = BRIGHTNESS_DEFAULT;
+
+static void apply(void) { idle_set_awake_brightness((uint8_t)(pct * 255 / 100)); }
 
 void brightness_init(void) {
+    // `brt_idx`: one of the four levels of earlier firmware.
+    static const uint8_t OLD_LEVELS[] = { 25, 50, 80, 100 };
     Preferences prefs;
     prefs.begin("clawdmeter", true);
-    uint8_t saved_idx = prefs.getUChar("brt_idx", 0xFF);
+    const uint8_t old = prefs.getUChar("brt_idx", 0xFF);
+    const uint8_t fallback = old < sizeof(OLD_LEVELS) ? OLD_LEVELS[old] : BRIGHTNESS_DEFAULT;
+    pct = level_clamp(prefs.getUChar("brt_pct", fallback), BRIGHTNESS_MIN);
     prefs.end();
-
-    if (saved_idx < LEVELS_COUNT) cur_idx = saved_idx;
-    idle_set_awake_brightness(LEVELS[cur_idx]);
-    device_console().printf("Brightness init: level=%u (idx=%u)\n", LEVELS[cur_idx], cur_idx);
+    apply();
+    device_console().printf("Brightness init: %d%%\n", pct);
 }
 
-void brightness_cycle(void) {
-    cur_idx = (cur_idx + 1) % LEVELS_COUNT;
-
+void brightness_set(int v, bool save) {
+    pct = level_clamp(v, BRIGHTNESS_MIN);
+    apply();
+    if (!save) return;
     Preferences prefs;
     prefs.begin("clawdmeter", false);
-    prefs.putUChar("brt_idx", cur_idx);
+    prefs.putUChar("brt_pct", (uint8_t)pct);
     prefs.end();
-
-    idle_set_awake_brightness(LEVELS[cur_idx]);
-    device_console().printf("Brightness cycled: level=%u (idx=%u)\n", LEVELS[cur_idx], cur_idx);
+    device_console().printf("Brightness: %d%%\n", pct);
 }
 
-uint8_t brightness_get(void) {
-    return LEVELS[cur_idx];
-}
+void brightness_step(void) { brightness_set(level_step_up(pct), true); }
+
+int brightness_get(void) { return pct; }

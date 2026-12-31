@@ -3,6 +3,8 @@
 
 namespace CLAWD_BOARD {
 
+void board_power_off(void);   // power.cpp
+
 static const BoardCaps caps = {
     .name = BOARD_NAME,
     .width = LCD_WIDTH,
@@ -15,6 +17,7 @@ static const BoardCaps caps = {
     .minimal_ui   = false,   // full animated UI; true for e-ink / slow panels
     .has_pwr_button = true,  // AXP2101 PKEY
     .has_touch = true,
+    .power_off = board_power_off,
 };
 
 const BoardCaps& board_caps(void) { return caps; }

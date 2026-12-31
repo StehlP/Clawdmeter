@@ -177,7 +177,8 @@ is faked behind `FlashHardware`.
 
 ## Running
 
-- Modes: no args = tray app (logs to `<state>/daemon.log`); `--daemon`
+- Modes: no args = tray app (logs to `<state>/daemon.log`); `--open` the same
+  with its window; `--daemon`
   headless; `--once` (poll + print payload, no BLE); `--window [PAGE]
   [--manifest PATH]`; `--ports`; `--info PORT`; `hook MODE [event]`.
 - Env: `CLAWDMETER_LOG`, `CLAWDMETER_NO_TRAY`, `POLL_INTERVAL`,
@@ -259,7 +260,9 @@ is faked behind `FlashHardware`.
   `button_primary`
   (default `space`), `button_secondary` (default `shift-tab`) and
   `button_pwr` (default `brightness`): `none`, `space`, `shift-tab`, `tab`,
-  `enter`, `escape`, `brightness`, `next-account` (code 7: the board sends
+  `enter`, `escape`, `brightness`, `sounds` (code 8: the board's sounds on or
+  off; it sends `{"mute":…}`, `DeviceEvent::Muted`, and `take_desktop_chime`
+  follows), `sound-volume` (code 9), `next-account` (code 7: the board sends
   `{"next":true}` on TX, `DeviceEvent::NextAccount`; the daemon reads the
   config, saves `Engine::next_device_account` (the next of the drop-down's
   choices, most recent first, passing over an unreadable account and one

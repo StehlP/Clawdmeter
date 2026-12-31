@@ -27,6 +27,8 @@ static void test_presets(void) {
     TEST_ASSERT_EQUAL(7, BTN_ACT_NEXT_ACCOUNT);
     TEST_ASSERT_TRUE(button_action_valid(BTN_ACT_NEXT_ACCOUNT));
     TEST_ASSERT_EQUAL(BTN_KIND_NEXT_ACCOUNT, button_action_decode(BTN_ACT_NEXT_ACCOUNT).kind);
+    TEST_ASSERT_EQUAL(BTN_KIND_SOUNDS, button_action_decode(8).kind);
+    TEST_ASSERT_EQUAL(BTN_KIND_SOUND_VOLUME, button_action_decode(9).kind);
 }
 
 static void test_chords(void) {
@@ -55,7 +57,7 @@ static void test_consumer(void) {
 
 static void test_invalid(void) {
     const int32_t bad[] = {
-        -1, 8, 99, 0xFFFF,
+        -1, BTN_ACT_PRESET_COUNT, 99, 0xFFFF,
         0x10000,                       // keyboard, usage 0
         0x10000 | 0x03,                // keyboard error usage
         0x10000 | 0x74,                // past F24

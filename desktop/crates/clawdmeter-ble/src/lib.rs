@@ -415,6 +415,8 @@ pub enum DeviceEvent {
     Dismissed,
     /// TX `{"next":true}`: a button set to "Next account" was pressed.
     NextAccount,
+    /// TX `{"mute":true}` or `false`: whether the board's sounds are off.
+    Muted(bool),
     /// TX `{"ack":true}`: a payload parsed on the board (sent after the
     /// board has taken it, so a freshly updated image is kept).
     Ack,
@@ -437,6 +439,8 @@ pub fn device_event(uuid: Uuid, value: &[u8]) -> Option<DeviceEvent> {
         Some(DeviceEvent::Dismissed)
     } else if text.contains("\"next\":true") {
         Some(DeviceEvent::NextAccount)
+    } else if text.contains("\"mute\":") {
+        Some(DeviceEvent::Muted(text.contains("\"mute\":true")))
     } else {
         text.contains("\"ack\":true").then_some(DeviceEvent::Ack)
     }
@@ -1348,6 +1352,8 @@ mod tests {
         assert_eq!(device_event(TX_UUID, br#"{"dismiss":true}"#), Some(DeviceEvent::Dismissed));
         assert_eq!(device_event(TX_UUID, br#"{ "dismiss": true }"#), Some(DeviceEvent::Dismissed));
         assert_eq!(device_event(TX_UUID, br#"{"next":true}"#), Some(DeviceEvent::NextAccount));
+        assert_eq!(device_event(TX_UUID, br#"{"mute":true}"#), Some(DeviceEvent::Muted(true)));
+        assert_eq!(device_event(TX_UUID, br#"{"mute":false}"#), Some(DeviceEvent::Muted(false)));
         assert_eq!(device_event(TX_UUID, br#"{"ack":true}"#), Some(DeviceEvent::Ack));
         assert_eq!(device_event(TX_UUID, br#"{"err":true}"#), None);
         assert_eq!(device_event(TX_UUID, &[0xff, 0xfe]), None);

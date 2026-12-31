@@ -806,6 +806,13 @@ void ble_send_next_account(void) {
     }
 }
 
+void ble_send_mute(bool muted) {
+    if (state == BLE_STATE_CONNECTED && tx_char) {
+        tx_char->setValue(muted ? "{\"mute\":true}" : "{\"mute\":false}");
+        tx_send_event();
+    }
+}
+
 void ble_set_battery_level(int pct) {
     if (!hid_dev || pct < 0) return;
     if (pct > 100) pct = 100;

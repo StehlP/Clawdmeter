@@ -25,6 +25,9 @@ void ui_update_battery(int percent, bool charging, bool usb_power);  // percent 
 bool ui_meters_live(void);
 
 // The pairing hint (shown while disconnected) is on screen.
+// The blue dot of the Claude app: a chat finished and hasn't been seen yet.
+// Drawn above everything, the screensaver face included.
+void ui_set_unread(bool unread);
 bool ui_pair_hint_visible(void);
 
 enum PairHint {

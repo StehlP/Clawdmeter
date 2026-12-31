@@ -667,7 +667,7 @@ static lv_obj_t* make_usage_panel(lv_obj_t* parent, const LayoutRect& r, const c
 // only those lines change while the hold runs and after a clear.
 static void apply_pair_text(void) {
     if (!pair_lines[0]) return;
-    const bool pwr = board_caps().has_pwr_button;
+    const bool pwr = !board_pairs_by_touch(board_caps());
     const char* const* lines = pwr ? (board_caps().pwr_button_is_boot ? PAIR_TEXT_BOOT : PAIR_TEXT_PWR) : PAIR_TEXT_TOUCH;
     const char* note = "";
     // Only the touch hold talks back; the PWR hint stays as it is.
@@ -709,6 +709,29 @@ static void build_pair_group(lv_obj_t* parent) {
     apply_pair_text();
 
     lv_obj_add_flag(pair_group, LV_OBJ_FLAG_HIDDEN);  // ui_update_ble_status decides
+}
+
+static bool unread = false;
+static lv_obj_t* unread_dot = nullptr;
+
+static void draw_unread(void) {
+    if (unread_dot) lv_obj_delete(unread_dot);
+    unread_dot = nullptr;
+    if (!unread) return;
+    unread_dot = lv_obj_create(lv_layer_sys());
+    lv_obj_remove_style_all(unread_dot);
+    lv_obj_clear_flag(unread_dot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(unread_dot, L.dot_d, L.dot_d);
+    lv_obj_set_pos(unread_dot, L.dot_x, L.dot_y);
+    lv_obj_set_style_radius(unread_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(unread_dot, THEME_UNREAD, 0);
+    lv_obj_set_style_bg_opa(unread_dot, LV_OPA_COVER, 0);
+}
+
+void ui_set_unread(bool on) {
+    if (on == unread) return;
+    unread = on;
+    draw_unread();
 }
 
 bool ui_pair_hint_visible(void) { return view_state == 0; }
@@ -1526,6 +1549,7 @@ void ui_relayout(void) {
     clock_last_min = -1;        // the clock title is written again on the next tick
 
     ui_init();
+    draw_unread();
     // The new widgets have no size until LVGL lays them out, and show_data
     // places the pace marker, the Fable strip and the resets pill from
     // their widths and x: lay out now, as a normal ui_update finds it.
