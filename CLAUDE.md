@@ -163,7 +163,7 @@ The app writes one complete JSON object per write to RX
   the desktop verifies the board ID and version and sends ACCEPT. A reset
   or three minutes without confirmation rolls it back.
 - 3D printer (this fork): STATE (`0x10`) and CAMERA (`0x11`) frames share the
-  OTA characteristic, sent only when INFO has `prn:1`; the board asks for
+  OTA characteristic, sent only when INFO has `prn:2`; the board asks for
   pictures with `{"cam":[w,h,mtu]}` on TX. `docs/protocol.md` "Printer",
   `firmware/src/printer*.cpp`, `clawdmeter-core`'s `printer/` and the app's
   `printer/`. The printer's access code never goes to the board, a log or git.

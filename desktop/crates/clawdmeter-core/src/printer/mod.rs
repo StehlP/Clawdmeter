@@ -27,11 +27,17 @@ pub const CAMERA_ACK: u8 = 0x90;
 /// Bytes before a strip's data in a write (`CAM_HEADER`).
 pub const CAMERA_HEADER: usize = 8;
 /// Rows of a picture in one strip; the last may have fewer (`CAM_STRIP_H`).
-pub const STRIP_ROWS: usize = 96;
+pub const STRIP_ROWS: usize = 48;
 /// Most strips in a picture (`CAM_STRIPS`).
 pub const STRIPS_MAX: usize = 8;
 /// Largest strip in bytes (`CAM_STRIP_MAX`).
-pub const STRIP_BYTES_MAX: usize = 16384;
+pub const STRIP_BYTES_MAX: usize = 8192;
+/// Strips the board can hold unanswered (`CAM_SLOTS`).
+pub const STRIPS_AHEAD: usize = 6;
+/// Marks a picture's last strip, in its number (`CAM_LAST`).
+const LAST: u8 = 0x80;
+/// The `prn` of firmware that speaks this protocol.
+pub const PROTOCOL: u32 = 2;
 /// The board keeps this many characters of a file name or a note.
 const TEXT_MAX: usize = 47;
 
@@ -260,14 +266,34 @@ impl CameraAsk {
     }
 }
 
-/// One strip cut into writes for a link of this MTU. A write without
+/// A strip on its way to the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Strip {
+    /// Which one, from the top.
+    pub index: u8,
+    /// Its JPEG.
+    pub jpeg: Vec<u8>,
+}
+
+/// What changed in a camera picture since the one before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// Strips in the whole picture.
+    pub strips: u8,
+    /// Those to send, at least one.
+    pub changed: Vec<Strip>,
+}
+
+/// One strip cut into writes for a link of this MTU; `last` of its picture. A write without
 /// response takes the MTU less 3 bytes, and an attribute at most 512.
-pub fn strip_writes(frame: u8, strip: u8, strips: u8, data: &[u8], mtu: u16) -> Vec<Vec<u8>> {
+pub fn strip_writes(frame: u8, strip: &Strip, last: bool, strips: u8, mtu: u16) -> Vec<Vec<u8>> {
+    let data = &strip.jpeg;
+    let number = strip.index | if last { LAST } else { 0 };
     let room = usize::from(mtu).saturating_sub(3).clamp(CAMERA_HEADER + 1, 512) - CAMERA_HEADER;
     data.chunks(room)
         .enumerate()
         .map(|(i, piece)| {
-            let mut w = vec![OP_CAMERA, frame, strip, strips];
+            let mut w = vec![OP_CAMERA, frame, number, strips];
             w.extend(((i * room) as u16).to_le_bytes());
             w.extend((data.len() as u16).to_le_bytes());
             w.extend(piece);
@@ -394,12 +420,13 @@ mod tests {
     #[test]
     fn strips_are_cut_to_the_link() {
         let data: Vec<u8> = (0..1200u32).map(|i| i as u8).collect();
-        let w = strip_writes(7, 1, 4, &data, 517);
+        let strip = Strip { index: 1, jpeg: data.clone() };
+        let w = strip_writes(7, &strip, false, 4, 517);
         assert!(w.iter().all(|w| w.len() <= 512));
         assert_eq!(&w[1][..8], &[OP_CAMERA, 7, 1, 4, 0xf8, 0x01, 0xb0, 0x04]);
         let joined: Vec<u8> = w.iter().flat_map(|w| w[CAMERA_HEADER..].to_vec()).collect();
         assert_eq!(joined, data);
-        assert!(strip_writes(0, 0, 1, &data, 23).iter().all(|w| w.len() <= 20));
+        assert!(strip_writes(0, &strip, true, 1, 23).iter().all(|w| w.len() <= 20 && w[2] == 0x81));
     }
 
     /// The constants are the firmware's.
@@ -413,6 +440,8 @@ mod tests {
             ("CAM_HEADER", CAMERA_HEADER.to_string()),
             ("CAM_STRIP_H", STRIP_ROWS.to_string()),
             ("CAM_STRIPS", STRIPS_MAX.to_string()),
+            ("CAM_SLOTS", STRIPS_AHEAD.to_string()),
+            ("CAM_LAST", format!("0x{LAST:02x}")),
             ("CAM_STRIP_MAX", STRIP_BYTES_MAX.to_string()),
         ] {
             let line = h.lines().find(|l| l.split_whitespace().nth(1) == Some(name)).expect(name);

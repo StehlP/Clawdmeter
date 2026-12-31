@@ -7,12 +7,14 @@
 
 #include "ble.h"
 #include "build_info.h"
+#include "clawd_director.h"
 #include "display_geometry.h"
 #include "hal/board_caps.h"
 #include "hal/power_hal.h"
 #include "layout.h"
 #include "ota_ui.h"
 #include "minimal_mode.h"
+#include "performer.h"
 #include "popup.h"
 #include "printer.h"
 #include "printer_screen.h"
@@ -282,9 +284,12 @@ void pages_tick(void) {
     if (page == PAGE_METERS) return;
     if (minimal_mode() || !page_exists(page)) { pages_home(); return; }
     if (!sheet) build();
-    // Clawd's actors raise themselves on this screen; the sheet stays over them.
-    lv_obj_t* scr = lv_screen_active();
-    if (lv_obj_get_index(sheet) != (int32_t)lv_obj_get_child_count(scr) - 1) lv_obj_move_foreground(sheet);
+    // Clawd's actors raise themselves on this screen; the sheet stays over
+    // them, but for a scene a button asked for.
+    const int32_t top = (int32_t)lv_obj_get_child_count(lv_screen_active()) - 1;
+    const bool playing = director_playing();
+    if (lv_obj_get_index(sheet) < top - (playing ? 1 : 0)) lv_obj_move_foreground(sheet);
+    if (playing) performer_to_front();
     if (page == PAGE_CLOCK) clock_update();
     else if (page == PAGE_BOARD) board_update();
     else printer_update();

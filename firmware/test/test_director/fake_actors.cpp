@@ -10,6 +10,7 @@
 #include "ui.h"
 #include "idle.h"
 #include "minimal_mode.h"
+#include "pages.h"
 #include "hal/board_caps.h"
 #include "usage_rate.h"
 #include "signals.h"
@@ -187,6 +188,7 @@ static PState   p_state = P_OFF;
 static uint32_t p_until = 0;
 
 void performer_init(lv_obj_t*, int) {}
+void performer_to_front(void) {}
 void performer_destroy(void) { p_state = P_OFF; }
 bool performer_available(void) { return world.has_big; }
 void performer_place_offstage(int) { p_state = P_OFF; }
@@ -237,6 +239,8 @@ void ui_set_alert_text(const char*) {}
 bool idle_is_asleep(void) { return world.asleep; }
 bool ota_ui_visible(void) { return false; }
 bool popup_takes_taps(void) { return false; }
+Page fake_page = PAGE_METERS;
+Page pages_shown(void) { return fake_page; }
 bool pages_take_touch(void) { return false; }
 bool pages_hold_face(void) { return false; }
 bool minimal_mode(void) { return false; }

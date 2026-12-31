@@ -53,3 +53,9 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The camera decodes 30 pictures a second: speed over size.
+[profile.release.package.openh264-sys2]
+opt-level = 3
+[profile.release.package.jpeg-encoder]
+opt-level = 3

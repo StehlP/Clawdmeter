@@ -47,17 +47,17 @@ static std::vector<uint8_t> chunk(uint8_t frame, uint8_t strip, uint8_t strips, 
     return c;
 }
 
-static uint8_t mem[2][CAM_STRIP_MAX];
+static uint8_t mem[CAM_SLOTS][CAM_STRIP_MAX];
 static void feed(CamRx* rx, const std::vector<uint8_t>& c) { cam_rx_chunk(rx, c.data(), c.size()); }
 
 static void test_strips_come_out_in_order(void) {
     CamRx rx;
-    for (int i = 0; i < 2; i++) rx.slot[i].buf = mem[i];
+    for (int i = 0; i < CAM_SLOTS; i++) rx.slot[i].buf = mem[i];
     feed(&rx, chunk(7, 0, 4, 0, 900, 500));
     TEST_ASSERT_NULL(cam_rx_ready(&rx));
     feed(&rx, chunk(7, 0, 4, 500, 900, 400));
-    feed(&rx, chunk(7, 1, 4, 0, 300, 300));
-    feed(&rx, chunk(7, 2, 4, 0, 300, 300));   // no room for a third
+    for (int i = 1; i < CAM_SLOTS; i++) feed(&rx, chunk(7, 1 | (i == 1 ? CAM_LAST : 0), 4, 0, 300, 300));
+    feed(&rx, chunk(7, 2, 4, 0, 300, 300));   // no room for one more
     CamSlot* a = cam_rx_ready(&rx);
     TEST_ASSERT_NOT_NULL(a);
     TEST_ASSERT_EQUAL(0, a->strip);
@@ -66,13 +66,17 @@ static void test_strips_come_out_in_order(void) {
     cam_rx_free(a);
     CamSlot* b = cam_rx_ready(&rx);
     TEST_ASSERT_EQUAL(1, b->strip);
-    cam_rx_free(b);
+    TEST_ASSERT_TRUE(b->last);
+    for (int i = 1; i < CAM_SLOTS; i++) {
+        TEST_ASSERT_EQUAL(1, cam_rx_ready(&rx)->strip);
+        cam_rx_free(cam_rx_ready(&rx));
+    }
     TEST_ASSERT_NULL(cam_rx_ready(&rx));
 }
 
 static void test_a_lost_write_drops_the_strip(void) {
     CamRx rx;
-    for (int i = 0; i < 2; i++) rx.slot[i].buf = mem[i];
+    for (int i = 0; i < CAM_SLOTS; i++) rx.slot[i].buf = mem[i];
     feed(&rx, chunk(1, 0, 2, 0, 1000, 400));
     feed(&rx, chunk(1, 0, 2, 800, 1000, 200));   // 400..800 never came
     TEST_ASSERT_NULL(cam_rx_ready(&rx));
@@ -84,7 +88,7 @@ static void test_a_lost_write_drops_the_strip(void) {
 static void test_bad_writes_stay_out(void) {
     CamRx rx;
     feed(&rx, chunk(1, 0, 2, 0, 10, 10));        // no memory yet
-    for (int i = 0; i < 2; i++) rx.slot[i].buf = mem[i];
+    for (int i = 0; i < CAM_SLOTS; i++) rx.slot[i].buf = mem[i];
     feed(&rx, chunk(1, 0, 2, 0, CAM_STRIP_MAX + 1, 100));
     feed(&rx, chunk(1, 2, 2, 0, 10, 10));
     feed(&rx, chunk(1, 0, 0, 0, 10, 10));

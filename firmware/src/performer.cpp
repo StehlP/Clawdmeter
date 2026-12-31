@@ -364,6 +364,11 @@ void performer_init(lv_obj_t* parent, int feet_y) {
 
 bool performer_available(void) { return img != NULL; }
 
+void performer_to_front(void) {
+    if (img && lv_obj_get_index(img) != (int32_t)lv_obj_get_child_count(lv_obj_get_parent(img)) - 1)
+        lv_obj_move_foreground(img);
+}
+
 // ─── Performer API ───────────────────────────────────────────────────────────
 void performer_place_offstage(int side) {
     dx = offstage_dx(side);

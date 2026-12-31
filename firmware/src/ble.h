@@ -32,7 +32,12 @@ bool ble_send_run(int press);     // TX {"run":n}: run the file chosen for this 
 // TX {"cam":[w,h,mtu]}: pictures of this size, please (asked again while they are
 // shown); 0, 0 = {"cam":0}, no more. The ack is for each strip taken.
 void ble_send_camera(int w, int h);
-void ble_send_camera_ack(uint8_t frame, uint8_t strip);
+// How long it took to decode and the longest wait between two loops go
+// along, for the app's log.
+void ble_send_camera_ack(uint8_t frame, uint8_t strip, uint32_t decode_ms, uint32_t gap_ms);
+// Bluetooth's double speed (LE 2M) while pictures come, where both ends have
+// it; back to the usual one, which reaches further, after.
+void ble_camera_link(bool fast);
 void ble_request_refresh(void);
 
 void ble_set_battery_level(int pct);

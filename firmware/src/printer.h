@@ -46,27 +46,31 @@ void printer_time_left(const PrinterState& s, char* out, size_t n);
 
 // ---- Camera ----
 // A picture comes as strips, each a JPEG of its own, so each is decoded
-// between two passes of the loop. A strip is cut into writes:
+// between two passes of the loop. Only the strips that changed come; the top
+// bit of the strip number marks the picture's last. A strip is cut into writes:
 //   [op][frame][strip][strips][offset u16][length u16] then the bytes
 #define CAM_HEADER    8
-#define CAM_STRIP_H   96      // pixels; the last strip may be shorter
+#define CAM_STRIP_H   48      // pixels; the last strip may be shorter
 #define CAM_STRIPS    8
-#define CAM_STRIP_MAX 16384   // bytes
+#define CAM_LAST      0x80
+#define CAM_SLOTS     6       // strips the app may send ahead
+#define CAM_STRIP_MAX 8192   // bytes
 
 enum CamSlotState : uint8_t { CAM_FREE, CAM_FILLING, CAM_READY };
 
 struct CamSlot {
     std::atomic<uint8_t> state{CAM_FREE};
     uint8_t  frame = 0, strip = 0, strips = 0;
+    bool     last = false;      // of its picture
     uint16_t len = 0, got = 0;
     uint32_t order = 0;
     uint8_t* buf = nullptr;     // CAM_STRIP_MAX
 };
 
 // Filled by the Bluetooth task, emptied by the loop: `state` hands a slot
-// over. The app keeps at most two strips unanswered.
+// over.
 struct CamRx {
-    CamSlot  slot[2];
+    CamSlot  slot[CAM_SLOTS];
     uint32_t order = 0;
 };
 

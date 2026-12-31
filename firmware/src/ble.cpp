@@ -317,6 +317,7 @@ static NotifySubscribers tx_subscribers(false);
 // The MTU of the link the printer frames come over: what a camera write can
 // carry, which the app can't always tell.
 static volatile uint16_t printer_mtu = 23;
+static volatile uint16_t printer_conn = CONN_HANDLE_NONE;
 
 // The last report of each kind that a subscriber didn't take; ble_tick()
 // sends it again. A report is the whole state, so a resend can't reorder.
@@ -471,6 +472,7 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
         // The app's 3D printer shares the characteristic (printer.h).
         if (v.length() && (v.data()[0] == PRN_OP_STATE || v.data()[0] == PRN_OP_CAMERA)) {
             printer_mtu = info.getMTU();
+            printer_conn = info.getConnHandle();
             printer_on_frame(v.data(), v.length());
             return;
         }
@@ -617,7 +619,7 @@ void ble_init(void) {
     // printer frames (printer.h).
     info_char = svc->createCharacteristic(INFO_CHAR_UUID, NIMBLE_PROPERTY::READ);
     char info[160];
-    snprintf(info, sizeof(info), "{\"env\":\"%s\",\"ver\":\"%s\",\"rev\":\"%s\",\"ota\":%lu,\"otav\":%d,\"prn\":1}",
+    snprintf(info, sizeof(info), "{\"env\":\"%s\",\"ver\":\"%s\",\"rev\":\"%s\",\"ota\":%lu,\"otav\":%d,\"prn\":2}",
              CLAWD_ENV, CLAWD_VERSION, board_hal_rev(), (unsigned long)ota_slot_size(), OTA_PROTO_VERSION);
     info_char->setValue((const uint8_t*)info, strlen(info));
 
@@ -836,10 +838,21 @@ void ble_send_camera(int w, int h) {
     tx_send_event();
 }
 
-void ble_send_camera_ack(uint8_t frame, uint8_t strip) {
+void ble_send_camera_ack(uint8_t frame, uint8_t strip, uint32_t decode_ms, uint32_t gap_ms) {
     if (state != BLE_STATE_CONNECTED || !tx_char) return;
-    const uint8_t ack[3] = { PRN_CAM_ACK, frame, strip };
+    const uint8_t ack[5] = { PRN_CAM_ACK, frame, strip, (uint8_t)(decode_ms > 255 ? 255 : decode_ms),
+                             (uint8_t)(gap_ms > 255 ? 255 : gap_ms) };
     tx_subscribers.send(tx_char, ack, sizeof(ack));
+}
+
+void ble_camera_link(bool fast) {
+#if !CONFIG_IDF_TARGET_ESP32   // the first ESP32's radio is Bluetooth 4.2
+    if (state != BLE_STATE_CONNECTED || !server || printer_conn == CONN_HANDLE_NONE) return;
+    const uint8_t phy = fast ? BLE_GAP_LE_PHY_2M_MASK : BLE_GAP_LE_PHY_1M_MASK;
+    server->updatePhy(printer_conn, phy, phy, 0);
+#else
+    (void)fast;
+#endif
 }
 
 void ble_send_mute(bool muted) {

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use clawdmeter_core::printer::rtsp::{self, Auth, Depacketizer, Item};
-use clawdmeter_core::printer::{CameraAsk, STRIP_BYTES_MAX, STRIP_ROWS};
+use clawdmeter_core::printer::{CameraAsk, Picture, Strip, STRIP_BYTES_MAX, STRIP_ROWS};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use openh264::decoder::Decoder;
 use openh264::formats::YUVSource;
@@ -21,31 +21,90 @@ const NO_PICTURE: Duration = Duration::from_secs(12);
 /// JPEG qualities to try, until a strip fits the board's buffer.
 const QUALITIES: [u8; 4] = [62, 45, 30, 15];
 
+/// A strip that didn't change is sent again this often, in case the board
+/// missed it.
+const STRIP_EVERY: Duration = Duration::from_secs(4);
+/// Mean difference of a 16x16 block, out of 255, that counts as a change:
+/// above what the video's compression makes of a still view.
+const CHANGE: u32 = 5;
+
 /// Hands the newest picture from the camera's thread to the sender. Only a
 /// picture that is asked for is scaled and compressed.
 #[derive(Debug, Default)]
 pub struct View {
     wanted: AtomicBool,
-    picture: Mutex<Option<Vec<Vec<u8>>>>,
+    start_over: AtomicBool,
+    picture: Mutex<Option<Picture>>,
 }
 
 impl View {
-    /// Ask for the next picture.
+    /// Ask for the next picture (once it is taken, the one after).
     pub fn want(&self) {
-        self.wanted.store(true, Ordering::Release);
+        if self.picture.lock().is_ok_and(|p| p.is_none()) {
+            self.wanted.store(true, Ordering::Release);
+        }
     }
 
     /// It, once it's there.
-    pub fn take(&self) -> Option<Vec<Vec<u8>>> {
+    pub fn take(&self) -> Option<Picture> {
         self.picture.lock().ok()?.take()
     }
 
-    fn put(&self, strips: Vec<Vec<u8>>) {
+    /// The board missed something: the next picture has every strip.
+    pub fn start_over(&self) {
+        self.start_over.store(true, Ordering::Release);
+        self.take();
+    }
+
+    fn put(&self, picture: Picture) {
         self.wanted.store(false, Ordering::Release);
         if let Ok(mut p) = self.picture.lock() {
-            *p = Some(strips);
+            *p = Some(picture);
         }
     }
+}
+
+/// What the board has been sent of each strip, and when.
+#[derive(Default)]
+struct Sent(Vec<Option<(Vec<u8>, Instant)>>);
+
+impl Sent {
+    /// The strips of a picture that differ from what the board has, or are due
+    /// again; `None` when there are none.
+    fn changes(&mut self, rgb: &[u8], width: usize, now: Instant) -> Option<Picture> {
+        let parts: Vec<&[u8]> = rgb.chunks(width * 3 * STRIP_ROWS).collect();
+        self.0.resize(parts.len(), None);
+        let mut changed = Vec::new();
+        for (i, (part, had)) in parts.iter().zip(&mut self.0).enumerate() {
+            let same = had
+                .as_ref()
+                .is_some_and(|(old, at)| now.duration_since(*at) < STRIP_EVERY && !differs(old, part, width));
+            if !same {
+                changed.push(Strip { index: i as u8, jpeg: jpeg(part, width)? });
+                *had = Some((part.to_vec(), now));
+            }
+        }
+        (!changed.is_empty()).then_some(Picture { strips: parts.len() as u8, changed })
+    }
+}
+
+/// Some 16x16 block of the two is not the same.
+fn differs(a: &[u8], b: &[u8], width: usize) -> bool {
+    if a.len() != b.len() {
+        return true;
+    }
+    let (row, block) = (width * 3, 16 * 3);
+    a.chunks(row * 16).zip(b.chunks(row * 16)).any(|(a, b)| {
+        (0..row).step_by(block).any(|x| {
+            let end = (x + block).min(row);
+            let (mut sum, mut n) = (0u32, 0u32);
+            for (a, b) in a.chunks_exact(row).zip(b.chunks_exact(row)) {
+                sum += a[x..end].iter().zip(&b[x..end]).map(|(a, b)| u32::from(a.abs_diff(*b))).sum::<u32>();
+                n += (end - x) as u32;
+            }
+            sum >= CHANGE * n.max(1)
+        })
+    })
 }
 
 /// Read the camera into `view` until `stop`.
@@ -142,6 +201,8 @@ fn session(e: &Endpoint, ask: CameraAsk, shared: &SharedState, view: &View, stop
     let mut units = Depacketizer::default();
     let (mut seen, mut kept) = (Instant::now(), Instant::now());
     let mut first = true;
+    let mut sent = Sent::default();
+    view.start_over();
     while !stop.load(Ordering::Relaxed) {
         while let Some(item) = rtsp::take(&mut s.buf).map_err(|_| Problem::Broken)? {
             let Item::Rtp(packet) = item else { continue };
@@ -155,9 +216,13 @@ fn session(e: &Endpoint, ask: CameraAsk, shared: &SharedState, view: &View, stop
                 lock(shared).camera_problem = None;
             }
             if view.wanted.load(Ordering::Acquire) {
-                let source = Yuv::of(&picture);
-                if let Some(strips) = source.and_then(|p| strips(&scale(&p, ask.width, ask.height), ask.width)) {
-                    view.put(strips);
+                if view.start_over.swap(false, Ordering::AcqRel) {
+                    sent = Sent::default();
+                }
+                // With nothing changed, the next picture is tried.
+                let rgb = Yuv::of(&picture).map(|p| scale(&p, ask.width, ask.height));
+                if let Some(p) = rgb.and_then(|rgb| sent.changes(&rgb, ask.width, Instant::now())) {
+                    view.put(p);
                 }
             }
         }
@@ -237,19 +302,17 @@ fn scale(p: &Yuv, w: usize, h: usize) -> Vec<u8> {
     rgb
 }
 
-/// The picture as JPEG strips the board can hold.
-fn strips(rgb: &[u8], width: usize) -> Option<Vec<Vec<u8>>> {
-    rgb.chunks(width * 3 * STRIP_ROWS)
-        .map(|part| {
-            QUALITIES.iter().find_map(|&q| {
-                let mut jpeg = Vec::new();
-                let mut enc = Encoder::new(&mut jpeg, q);
-                enc.set_sampling_factor(SamplingFactor::F_2_2);
-                enc.encode(part, width as u16, (part.len() / width / 3) as u16, ColorType::Rgb).ok()?;
-                (jpeg.len() <= STRIP_BYTES_MAX).then_some(jpeg)
-            })
-        })
-        .collect()
+/// A strip as a JPEG the board can hold.
+fn jpeg(rgb: &[u8], width: usize) -> Option<Vec<u8>> {
+    QUALITIES.iter().find_map(|&q| {
+        let mut jpeg = Vec::new();
+        let mut enc = Encoder::new(&mut jpeg, q);
+        enc.set_sampling_factor(SamplingFactor::F_2_2);
+        // Tables made for this strip: smaller, for the same picture.
+        enc.set_optimized_huffman_tables(true);
+        enc.encode(rgb, width as u16, (rgb.len() / width / 3) as u16, ColorType::Rgb).ok()?;
+        (jpeg.len() <= STRIP_BYTES_MAX).then_some(jpeg)
+    })
 }
 
 #[cfg(test)]
@@ -278,8 +341,8 @@ mod tests {
             };
             near(2, [255, 0, 0]);
             near(w - 3, [0, 0, 255]);
-            let s = strips(&rgb, w).unwrap();
-            assert_eq!(s.len(), h.div_ceil(STRIP_ROWS));
+            let p = Sent::default().changes(&rgb, w, Instant::now()).unwrap();
+            assert_eq!((usize::from(p.strips), p.changed.len()), (h.div_ceil(STRIP_ROWS), h.div_ceil(STRIP_ROWS)));
         }
     }
 
@@ -299,8 +362,29 @@ mod tests {
                 (n >> 24) as u8
             })
             .collect();
-        let made = strips(&noise[..480 * 96 * 3], 480).expect("a strip that fits");
-        assert!(made.iter().all(|s| s.len() <= STRIP_BYTES_MAX && s.starts_with(&[0xff, 0xd8])));
+        let made = jpeg(&noise[..480 * STRIP_ROWS * 3], 480).expect("a strip that fits");
+        assert!(made.len() <= STRIP_BYTES_MAX && made.starts_with(&[0xff, 0xd8]));
+    }
+
+    #[test]
+    fn only_what_moved_is_sent() {
+        let (w, h, t) = (480, 352, Instant::now());
+        let mut rgb = vec![90u8; w * h * 3];
+        let mut sent = Sent::default();
+        let indexes = |p: Option<Picture>| -> Vec<u8> {
+            p.map(|p| p.changed.iter().map(|s| s.index).collect()).unwrap_or_default()
+        };
+        assert_eq!(indexes(sent.changes(&rgb, w, t)), [0, 1, 2, 3, 4, 5, 6, 7]);
+        for (i, b) in rgb.iter_mut().enumerate() {
+            *b += (i % 3) as u8; // compression noise
+        }
+        assert_eq!(indexes(sent.changes(&rgb, w, t)), [0u8; 0]);
+        for y in 100..112 {
+            rgb[(y * w + 470) * 3..(y * w + 480) * 3].fill(200); // something small, at the edge
+        }
+        assert_eq!(indexes(sent.changes(&rgb, w, t)), [2]);
+        assert_eq!(indexes(sent.changes(&rgb, w, t)), [0u8; 0]);
+        assert_eq!(indexes(sent.changes(&rgb, w, t + STRIP_EVERY)).len(), 8, "each again now and then");
     }
 
     #[test]
@@ -308,9 +392,14 @@ mod tests {
         let v = View::default();
         assert!(!v.wanted.load(Ordering::Relaxed));
         v.want();
-        v.put(vec![vec![1]]);
-        assert!(!v.wanted.load(Ordering::Relaxed));
-        assert_eq!(v.take(), Some(vec![vec![1]]));
+        let p = Picture { strips: 1, changed: vec![Strip { index: 0, jpeg: vec![1] }] };
+        v.put(p.clone());
+        v.want();
+        assert!(!v.wanted.load(Ordering::Relaxed), "one is waiting already");
+        assert_eq!(v.take(), Some(p.clone()));
         assert_eq!(v.take(), None);
+        v.put(p);
+        v.start_over();
+        assert_eq!(v.take(), None, "it may build on what the board missed");
     }
 }

@@ -45,7 +45,7 @@ void printer_time_left(const PrinterState& s, char* out, size_t n) {
 
 void cam_rx_chunk(CamRx* rx, const uint8_t* d, size_t n) {
     if (n <= CAM_HEADER || d[0] != PRN_OP_CAMERA) return;
-    const uint8_t  frame = d[1], strip = d[2], strips = d[3];
+    const uint8_t  frame = d[1], strip = d[2] & (uint8_t)~CAM_LAST, strips = d[3];
     const uint16_t at = (uint16_t)(d[4] | d[5] << 8), len = (uint16_t)(d[6] | d[7] << 8);
     const size_t   bytes = n - CAM_HEADER;
     CamSlot* s = nullptr;
@@ -61,6 +61,7 @@ void cam_rx_chunk(CamRx* rx, const uint8_t* d, size_t n) {
         s->frame = frame;
         s->strip = strip;
         s->strips = strips;
+        s->last = (d[2] & CAM_LAST) != 0;
         s->len = len;
         s->got = 0;
         s->state.store(CAM_FILLING, std::memory_order_release);

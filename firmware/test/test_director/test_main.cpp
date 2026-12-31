@@ -288,6 +288,33 @@ static void play(bool has_big) {
 static void test_a_button_plays_a_scene(void) { play(true); }
 static void test_a_button_plays_a_scene_without_full_size_sprite(void) { play(false); }
 
+// Over another page he comes on at once, with no walk out of a seat nobody
+// sees, and is back in it afterwards.
+static void test_a_scene_plays_over_another_page(void) {
+    fresh_director();
+    fake_page = PAGE_CLOCK;
+    director_set_liveliness(1);          // nothing of his own in between
+    TEST_ASSERT_FALSE(director_playing());
+    TEST_ASSERT_TRUE(director_play(7));
+    run_for(200);
+    TEST_ASSERT_TRUE(director_playing());
+    run_for(6000);
+    TEST_ASSERT_EQUAL_INT(clawd_anim_index("dancing"), fake_scene);
+    run_for(60 * 1000);
+    assert_one_clawd();
+    TEST_ASSERT_FALSE(director_playing());
+    TEST_ASSERT_TRUE(fake_corner_seated_still());
+    // One of his own shows doesn't come over the page.
+    director_set_liveliness(CLAWD_LIVELINESS_DEFAULT);
+    TEST_ASSERT_TRUE(director_debug("show"));
+    for (int i = 0; i < 100; i++) {
+        run_for(200);
+        TEST_ASSERT_FALSE(director_playing());
+    }
+    run_for(60 * 1000);
+    fake_page = PAGE_METERS;
+}
+
 // Turning the slider down mid-show ends the show gracefully.
 static void test_no_nonsense_ends_a_running_show(void) {
     fresh_director();
@@ -490,6 +517,7 @@ int main(int, char**) {
     RUN_TEST(test_screensaver_calm_dip_keeps_one_clawd);
     RUN_TEST(test_a_button_plays_a_scene);
     RUN_TEST(test_a_button_plays_a_scene_without_full_size_sprite);
+    RUN_TEST(test_a_scene_plays_over_another_page);
     RUN_TEST(test_fuzz_one_clawd_with_full_size_sprite);
     RUN_TEST(test_fuzz_one_clawd_without_full_size_sprite);
     RUN_TEST(test_no_nonsense_sits_still_through_everything_but_taps);

@@ -482,8 +482,11 @@ pub struct DeviceLink {
 
 /// The running update's reply channel, if any.
 type ReplyTap = Arc<Mutex<Option<mpsc::UnboundedSender<ota::Reply>>>>;
-/// Where the board's answers to camera strips go: picture and strip.
-type CameraTap = Arc<Mutex<Option<mpsc::UnboundedSender<(u8, u8)>>>>;
+/// The board's answer to a strip: picture and strip, the milliseconds it took
+/// to decode, and the longest pass of its loop since the last answer.
+type StripAnswer = ((u8, u8), u8, u8);
+/// Where they go.
+type CameraTap = Arc<Mutex<Option<mpsc::UnboundedSender<StripAnswer>>>>;
 
 impl std::fmt::Debug for DeviceLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -741,7 +744,7 @@ impl DeviceLink {
 
     /// The board has the 3D printer's pages, and this link can feed them.
     pub fn shows_printer(&self) -> bool {
-        self.ota.is_some() && self.info.as_ref().is_some_and(|i| i.printer == 1)
+        self.ota.is_some() && self.info.as_ref().is_some_and(|i| i.printer == printer::PROTOCOL)
     }
 
     /// Write one printer frame ([`clawdmeter_core::printer`]). It goes to the
@@ -757,7 +760,14 @@ impl DeviceLink {
         let ota = self.ota.clone().filter(|_| self.shows_printer())?;
         let (tx, answers) = mpsc::unbounded_channel();
         *self.strips.lock().ok()? = Some(tx);
-        Some(CameraSender { peripheral: self.peripheral.clone(), ota, answers, mtu, waiting: VecDeque::new() })
+        Some(CameraSender {
+            peripheral: self.peripheral.clone(),
+            ota,
+            answers,
+            mtu,
+            waiting: VecDeque::new(),
+            tally: Tally::default(),
+        })
     }
 
     /// A handle that sends a firmware update over this link, when the board
@@ -786,42 +796,103 @@ async fn write_bounded(p: &Peripheral, to: &Characteristic, data: &[u8], how: Wr
     }
 }
 
-/// Strips the board can hold unanswered.
-const STRIPS_AHEAD: usize = 2;
 /// A strip not answered for this long was lost.
 const STRIP_WAIT: Duration = Duration::from_millis(1500);
+/// How often the log says how the camera goes.
+const TALLY_EVERY: Duration = Duration::from_secs(30);
 
 /// Sends the 3D printer's camera pictures (from [`DeviceLink::camera`]).
 pub struct CameraSender {
     peripheral: Peripheral,
     ota: Characteristic,
-    answers: mpsc::UnboundedReceiver<(u8, u8)>,
+    answers: mpsc::UnboundedReceiver<StripAnswer>,
     mtu: u16,
     /// Strips sent and not answered yet, oldest first.
     waiting: VecDeque<(u8, u8)>,
+    tally: Tally,
+}
+
+/// How the camera goes, for the log.
+#[derive(Debug, Default)]
+struct Tally {
+    since: Option<Instant>,
+    pictures: u32,
+    strips: u32,
+    lost: u32,
+    bytes: usize,
+    decode_ms: u32,
+    gap_ms: u32,
+}
+
+impl Tally {
+    fn log(&mut self) {
+        let t = std::mem::take(self);
+        let secs = t.since.map_or(0., |s| s.elapsed().as_secs_f32());
+        if t.pictures > 0 && secs > 1. {
+            log::info!(
+                "camera: {:.1} pictures/s, {:.1} strips and {:.1} KB each, {:.0} KB/s, {} lost; board: {} ms a strip, \
+                 {} ms between loops",
+                t.pictures as f32 / secs,
+                t.strips as f32 / t.pictures as f32,
+                t.bytes as f32 / 1024. / t.pictures as f32,
+                t.bytes as f32 / 1024. / secs,
+                t.lost,
+                t.decode_ms / t.strips.max(1),
+                t.gap_ms / t.strips.max(1),
+            );
+        }
+    }
+}
+
+impl Drop for CameraSender {
+    fn drop(&mut self) {
+        self.tally.log();
+    }
 }
 
 impl CameraSender {
-    /// Send one picture, no faster than the board shows it. `Ok(false)`: a
-    /// strip was lost, so the rest is left out; the next picture starts
-    /// afresh.
-    pub async fn send(&mut self, frame: u8, strips: &[Vec<u8>]) -> Result<bool, LinkError> {
-        for (i, strip) in strips.iter().enumerate() {
-            while self.waiting.len() >= STRIPS_AHEAD {
+    fn take(&mut self, (done, decode, gap): StripAnswer) {
+        answered(&mut self.waiting, done);
+        self.tally.decode_ms += u32::from(decode);
+        self.tally.gap_ms += u32::from(gap);
+    }
+
+    /// Send one picture, no faster than the board takes it; `halfway` is
+    /// called in time to get the next one ready meanwhile. `Ok(false)`: a
+    /// strip was lost, so the rest is left out, and the next picture should be
+    /// a whole one.
+    pub async fn send(&mut self, frame: u8, picture: &printer::Picture, halfway: impl Fn()) -> Result<bool, LinkError> {
+        if self.tally.since.get_or_insert_with(Instant::now).elapsed() > TALLY_EVERY {
+            self.tally.log();
+            self.tally.since = Some(Instant::now());
+        }
+        let n = picture.changed.len();
+        for (i, strip) in picture.changed.iter().enumerate() {
+            while let Ok(a) = self.answers.try_recv() {
+                self.take(a);
+            }
+            while self.waiting.len() >= printer::STRIPS_AHEAD {
                 match tokio::time::timeout(STRIP_WAIT, self.answers.recv()).await {
-                    Ok(Some(done)) => answered(&mut self.waiting, done),
+                    Ok(Some(a)) => self.take(a),
                     Ok(None) => return Err(LinkError::Timeout("camera")),
                     Err(_) => {
                         self.waiting.clear();
+                        self.tally.lost += 1;
                         return Ok(false);
                     }
                 }
             }
-            for w in printer::strip_writes(frame, i as u8, strips.len() as u8, strip, self.mtu) {
+            if i == n / 2 {
+                halfway();
+            }
+            for w in printer::strip_writes(frame, strip, i + 1 == n, picture.strips, self.mtu) {
                 write_bounded(&self.peripheral, &self.ota, &w, WriteType::WithoutResponse).await?;
             }
-            self.waiting.push_back((frame, i as u8));
+            self.waiting.push_back((frame, strip.index));
+            self.tally.strips += 1;
+            self.tally.bytes += strip.jpeg.len();
         }
+        self.tally.pictures += 1;
         Ok(true)
     }
 }
@@ -1311,9 +1382,9 @@ fn spawn_event_forwarder(
                 _ = &mut stopped => None,
             };
             let Some(n) = n else { break };
-            if let (TX_UUID, [printer::CAMERA_ACK, frame, strip]) = (n.uuid, n.value.as_slice()) {
+            if let (TX_UUID, [printer::CAMERA_ACK, frame, strip, decode, gap]) = (n.uuid, n.value.as_slice()) {
                 if let Some(t) = strips.lock().ok().as_ref().and_then(|t| t.as_ref()) {
-                    let _ = t.send((*frame, *strip));
+                    let _ = t.send(((*frame, *strip), *decode, *gap));
                 }
                 continue;
             }

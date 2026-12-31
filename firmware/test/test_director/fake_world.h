@@ -4,6 +4,7 @@
 // small timed state machines with the real modules' contracts, and the
 // situation the director reads (meters live, activity). Hooks come from
 // the real signals module.
+#include "pages.h"
 #include <stdint.h>
 
 struct FakeWorld {
@@ -14,6 +15,7 @@ struct FakeWorld {
     bool has_touch;        // BoardCaps.has_touch
 };
 extern FakeWorld world;
+extern Page fake_page;     // the page shown (pages.h)
 
 // Advance the actors that main.cpp ticks (performer, corner) to now.
 void fake_actors_tick(void);

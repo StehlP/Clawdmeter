@@ -43,6 +43,10 @@ void display_hal_set_brightness(uint8_t level) {
 
 // Rotate a w×h strip into rot_buf and compute destination coordinates on the
 // 480×480 panel. Src is row-major over the rectangle (sx, sy, w, h).
+// A quarter turn reads along rows and writes down columns, so it goes in
+// tiles: PSRAM is slow when every pixel is in another cache line.
+#define TILE 16
+
 static void rotate_strip(const uint16_t* src, int32_t w, int32_t h,
                          int32_t sx, int32_t sy, uint8_t r,
                          int32_t* dx, int32_t* dy, int32_t* dw, int32_t* dh) {
@@ -53,10 +57,10 @@ static void rotate_strip(const uint16_t* src, int32_t w, int32_t h,
         *dw = h; *dh = w;
         *dx = S - sy - h;
         *dy = sx;
-        for (int32_t y = 0; y < h; y++) {
-            for (int32_t x = 0; x < w; x++) {
-                rot_buf[x * h + (h - 1 - y)] = src[y * w + x];
-            }
+        for (int32_t x0 = 0; x0 < w; x0 += TILE) {
+            const int32_t x1 = x0 + TILE < w ? x0 + TILE : w;
+            for (int32_t y = 0; y < h; y++)
+                for (int32_t x = x0; x < x1; x++) rot_buf[x * h + (h - 1 - y)] = src[y * w + x];
         }
         break;
     case 2: // 180°: (x,y) -> (S-1-x, S-1-y)
@@ -73,10 +77,10 @@ static void rotate_strip(const uint16_t* src, int32_t w, int32_t h,
         *dw = h; *dh = w;
         *dx = sy;
         *dy = S - sx - w;
-        for (int32_t y = 0; y < h; y++) {
-            for (int32_t x = 0; x < w; x++) {
-                rot_buf[(w - 1 - x) * h + y] = src[y * w + x];
-            }
+        for (int32_t x0 = 0; x0 < w; x0 += TILE) {
+            const int32_t x1 = x0 + TILE < w ? x0 + TILE : w;
+            for (int32_t y = 0; y < h; y++)
+                for (int32_t x = x0; x < x1; x++) rot_buf[(w - 1 - x) * h + y] = src[y * w + x];
         }
         break;
     default:

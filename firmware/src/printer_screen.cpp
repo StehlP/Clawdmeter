@@ -50,9 +50,8 @@ bool printer_busy(void) {
 #define CAM_STALE_MS 10000   // a picture older than this isn't "now"
 
 static CamRx     rx;
-static uint16_t* pixels[2] = {};
+static uint16_t* pixels = nullptr;
 static int       cam_w = 0, cam_h = 0;
-static uint8_t   front = 0;
 static bool      have_picture = false;
 static uint32_t  picture_ms = 0;
 static bool      asked = false;
@@ -62,7 +61,7 @@ static std::atomic<bool> listening{false};
 #if LV_USE_TJPGD
 #define JPEG_POOL 4096
 static uint8_t* jpeg_pool = nullptr;
-static uint8_t  strips_in = 0, frame_in = 0;
+static uint8_t  strips_held = 0, strips_new = 0;   // in the picture; not drawn yet
 
 struct JpegIn {
     const uint8_t* at;
@@ -103,44 +102,61 @@ static bool decode_strip(const CamSlot& s, uint16_t* to) {
 }
 
 static bool camera_memory(int w, int h) {
-    if (w == cam_w && h == cam_h) return pixels[0] != nullptr;
-    for (uint16_t*& p : pixels) {
-        heap_caps_free(p);
-        p = (uint16_t*)heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
-    }
-    for (CamSlot& s : rx.slot)
+    if (w == cam_w && h == cam_h) return pixels != nullptr;
+    heap_caps_free(pixels);
+    pixels = (uint16_t*)heap_caps_malloc((size_t)w * h * 2, MALLOC_CAP_SPIRAM);
+    bool ok = pixels != nullptr;
+    for (CamSlot& s : rx.slot) {
         if (!s.buf) s.buf = (uint8_t*)heap_caps_malloc(CAM_STRIP_MAX, MALLOC_CAP_SPIRAM);
+        ok = ok && s.buf;
+    }
     if (!jpeg_pool) jpeg_pool = (uint8_t*)heap_caps_malloc(JPEG_POOL, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     cam_w = w;
     cam_h = h;
     have_picture = false;
-    if (pixels[0] && pixels[1] && rx.slot[0].buf && rx.slot[1].buf && jpeg_pool) return true;
-    for (uint16_t*& p : pixels) {
-        heap_caps_free(p);
-        p = nullptr;
-    }
+    strips_held = strips_new = 0;
+    if (ok && jpeg_pool) return true;
+    heap_caps_free(pixels);
+    pixels = nullptr;
     device_console().println("printer: no memory for the camera");
     return false;
 }
 
-// One strip a loop, so buttons and touch stay quick.
-static bool camera_take(void) {
+// One strip a loop, so buttons and touch stay quick. True once a picture is
+// whole: `strips_new` are the ones to redraw. A strip lands in the picture
+// shown, which isn't redrawn before the last one is in.
+static bool camera_take(uint32_t gap_ms) {
+    static uint32_t gap = 0;            // the longest wait between two loops since the last answer
+    if (gap_ms > gap) gap = gap_ms;
     CamSlot* s = cam_rx_ready(&rx);
     if (!s) return false;
     const uint8_t frame = s->frame, strip = s->strip, strips = s->strips;
-    if (strip == 0) {
-        frame_in = frame;
-        strips_in = 0;
+    const bool last = s->last;
+    const uint32_t from = millis();
+    if (decode_strip(*s, pixels)) {
+        strips_new |= (uint8_t)(1 << strip);
+        strips_held |= (uint8_t)(1 << strip);
     }
-    if (frame == frame_in && decode_strip(*s, pixels[front ^ 1])) strips_in |= (uint8_t)(1 << strip);
     cam_rx_free(s);
-    ble_send_camera_ack(frame, strip);
-    // Shown whole or not at all.
-    if (strip + 1 != strips || frame != frame_in || strips_in != (uint8_t)((1u << strips) - 1)) return false;
-    front ^= 1;
+    ble_send_camera_ack(frame, strip, millis() - from, gap);
+    gap = 0;
+    if (!last || strips_held != (uint8_t)((1u << strips) - 1)) return false;
     have_picture = true;
     picture_ms = millis();
     return true;
+}
+
+static void camera_redraw(lv_obj_t* on) {
+    lv_area_t a;
+    lv_obj_get_coords(on, &a);
+    const int32_t top = a.y1;
+    for (int i = 0; i < CAM_STRIPS; i++) {
+        if (!(strips_new & (1 << i))) continue;
+        a.y1 = top + i * CAM_STRIP_H;
+        a.y2 = a.y1 + CAM_STRIP_H - 1;
+        lv_obj_invalidate_area(on, &a);
+    }
+    strips_new = 0;
 }
 #endif
 
@@ -175,7 +191,7 @@ static const int FONT_COUNT = sizeof(FONTS) / sizeof(FONTS[0]);
 
 static lv_obj_t *stage_lbl, *file_lbl, *left_lbl, *ends_lbl, *cell_val[3], *picture, *wait_lbl;
 static lv_obj_t *number, *bar;
-static lv_image_dsc_t picture_dsc[2];
+static lv_image_dsc_t picture_dsc;
 static bool on_camera = false;
 static int  shown_link = -1;
 
@@ -348,20 +364,18 @@ void printer_build_camera(lv_obj_t* sheet) {
     lv_obj_t* frame = box(sheet, 0, 0, w, h);
     lv_obj_set_style_bg_color(frame, THEME_PANEL, 0);
     lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
-    for (int i = 0; i < 2; i++) {
-        picture_dsc[i] = {};
-        picture_dsc[i].header.magic = LV_IMAGE_HEADER_MAGIC;
-        picture_dsc[i].header.cf = LV_COLOR_FORMAT_RGB565;
-        picture_dsc[i].header.w = w;
-        picture_dsc[i].header.h = h;
-        picture_dsc[i].header.stride = w * 2;
-        picture_dsc[i].data_size = (uint32_t)w * h * 2;
-        picture_dsc[i].data = (const uint8_t*)pixels[i];
-    }
+    picture_dsc = {};
+    picture_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    picture_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    picture_dsc.header.w = w;
+    picture_dsc.header.h = h;
+    picture_dsc.header.stride = w * 2;
+    picture_dsc.data_size = (uint32_t)w * h * 2;
+    picture_dsc.data = (const uint8_t*)pixels;
     picture = lv_image_create(sheet);
     lv_obj_set_pos(picture, 0, 0);
     lv_obj_add_flag(picture, LV_OBJ_FLAG_HIDDEN);
-    if (ok) lv_image_set_src(picture, &picture_dsc[front]);
+    if (ok) lv_image_set_src(picture, &picture_dsc);
     const lv_font_t* wf = fit("Turn on LAN Mode Liveview", w * 8 / 10, h / 6);
     wait_lbl = label(sheet, wf, THEME_DIM, w / 10, (h - lv_font_get_line_height(wf)) / 2, w * 8 / 10,
                      LV_TEXT_ALIGN_CENTER);
@@ -404,7 +418,7 @@ void printer_update(void) {
             lv_obj_set_flag(picture, LV_OBJ_FLAG_HIDDEN, !fresh);
             lv_obj_set_flag(wait_lbl, LV_OBJ_FLAG_HIDDEN, fresh);
         }
-        put(wait_lbl, !linked() ? "Computer not connected" : !pixels[0] ? "Not enough memory"
+        put(wait_lbl, !linked() ? "Computer not connected" : !pixels ? "Not enough memory"
                       : state.note[0] ? state.note : "Waiting for the camera");
     }
     if (!changed) return;
@@ -457,22 +471,27 @@ void printer_tick(bool camera_shown) {
     if (got && printer_parse(json, &state)) changed = true;
 
 #if LV_USE_TJPGD
-    const bool want = camera_shown && pixels[0] && linked() && !idle_is_asleep() && !ota_ui_visible();
+    static uint32_t looped = 0;
+    const uint32_t gap = millis() - looped;
+    looped = millis();
+    const bool want = camera_shown && pixels && linked() && !idle_is_asleep() && !ota_ui_visible();
     listening.store(want, std::memory_order_release);
     if (want) {
+        if (!asked) ble_camera_link(true);
         if (!asked || millis() - asked_ms >= CAM_ASK_MS) {
             asked = true;
             asked_ms = millis();
             ble_send_camera(cam_w, cam_h);
         }
-        if (camera_take() && picture) {
-            lv_image_set_src(picture, &picture_dsc[front]);
-            lv_obj_invalidate(picture);
-        }
+        if (camera_take(gap) && picture) camera_redraw(picture);
     } else {
-        if (asked) ble_send_camera(0, 0);
+        if (asked) {
+            ble_send_camera(0, 0);
+            ble_camera_link(false);
+        }
         asked = false;
         have_picture = false;
+        strips_held = strips_new = 0;
         while (CamSlot* s = cam_rx_ready(&rx)) cam_rx_free(s);
     }
 #else

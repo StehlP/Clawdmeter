@@ -79,6 +79,7 @@ static const char* play_name = NULL;          // the scene
 static bool        play_pending = false;      // it waits for him to be free
 static uint32_t    play_at = 0;
 static bool        playing = false;           // B_SHOW is that scene, not an earned show
+static bool        play_on = false;           // the performer came on for one
 
 // A tap on the meters (the aquarium)
 static int         peek_x = 0;                // where the peek's tap landed
@@ -119,6 +120,7 @@ static void perform_enter(uint16_t speed_pct) {
     performer_place_offstage(PERFORMER_LEFT);
     performer_walk_home(speed_pct);
     performing = true;
+    play_on = playing;
 }
 
 // The scene a button asked for, from `at`: 0 = he's on the meters, 2 = he's
@@ -129,6 +131,11 @@ static void play_start(uint8_t at) {
     go(B_SHOW);
     playing = true;
     step = at;
+    // Another page hides his seat: no walk out of it that nobody sees.
+    if (pages_shown() != PAGE_METERS && performer_available()) {
+        mascot_place_away();
+        step = 2;
+    }
 }
 
 static bool play_due(uint32_t now) {
@@ -336,6 +343,8 @@ bool director_play(int scene) {
     return true;
 }
 
+bool director_playing(void) { return performing && play_on; }
+
 void director_set_attn_anim(int seconds) {
     clawd_set_attn_anim(seconds);             // a running alert follows it on the next tick
 }
@@ -370,7 +379,8 @@ static void indev_cb(lv_event_t* e) {
     // that allows the update mustn't bring his face up over it or end an alert.
     if (ota_ui_visible() || popup_takes_taps()) return;
     // The printer pages keep their touches; a face up over one still drops.
-    if (pages_take_touch() && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
+    // A tap while he plays over them sends him off.
+    if (pages_take_touch() && !director_playing() && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
         engage();
         return;
     }

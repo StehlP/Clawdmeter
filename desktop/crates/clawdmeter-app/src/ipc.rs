@@ -342,7 +342,7 @@ impl StatusSnapshot {
             firmware_update: s.firmware_update.as_ref().map(|u| UpdateSnapshot::from_update(s.firmware_update_id, u)),
             script_errors: s.script_errors.clone(),
             printer: s.printer.clone(),
-            device_printer: s.device.as_ref().map(|d| d.printer == 1),
+            device_printer: s.device.as_ref().map(|d| d.printer == clawdmeter_core::printer::PROTOCOL),
         }
     }
 

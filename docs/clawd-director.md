@@ -411,6 +411,11 @@ a board capability, with no NVS override, desktop setting, or serial toggle.
   at most `play_pending_ms` (15 s). An alert drops it, and nothing plays while
   one is up or in minimal mode. Without the full-size sprite he plays the act
   in his seat, or jumps for joy when it doesn't fit there.
+- Over another page (the clock, the board, the printer's two) the scene plays
+  on top of it and the page stays: he walks straight on at the left edge, and
+  his seat, under the page, is filled again without anyone seeing it. A tap
+  sends him off. Without the performer the board goes back to the meters,
+  where he plays it in his seat.
 - Other shows are earned rather than opened by a button or a tap.
 
 ## Tunables

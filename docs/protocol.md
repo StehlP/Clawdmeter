@@ -101,7 +101,7 @@ INFO and OTA let the app install firmware over the same link (GATT revision
 INFO reads as one JSON object:
 
 ```json
-{"env":"waveshare_amoled_216","ver":"v1.10.0","rev":"","ota":3342336,"otav":1,"prn":1}
+{"env":"waveshare_amoled_216","ver":"v1.10.0","rev":"","ota":3342336,"otav":1,"prn":2}
 ```
 
 `env` and `ver` are what the serial `info` command reports, `ota` is the
@@ -109,9 +109,9 @@ size in bytes of the app slot an update goes into (`0`: the board updates
 over USB only, because it has a single app slot, as the 4 MB boards do, or
 an RGB parallel panel, `BoardCaps::rgb_panel`, not yet tested with a
 Bluetooth update), `otav`
-the update protocol below (`OTA_PROTO_VERSION`), `prn` `1` when the board
-takes the printer frames ("Printer" below; absent on older firmware, which
-the app never sends them to). On every connect the app
+the update protocol below (`OTA_PROTO_VERSION`), `prn` the
+printer protocol it speaks ("Printer" below; the app sends printer frames
+only to a board that says `2`). On every connect the app
 records `env` and `ver` for its update nudge. Firmware without INFO predates
 Bluetooth updates.
 
@@ -244,7 +244,7 @@ A Bambu Lab 3D printer the app follows on its own network, for the board's
 print and camera pages (`firmware/src/printer.h`,
 `clawdmeter_core::printer`). Both frames are written to the OTA
 characteristic, so only the owner can send them, and only to a board whose
-INFO has `prn`. Their first byte tells them from an update's:
+INFO has `prn` `2`. Their first byte tells them from an update's:
 
 | Frame | Layout | Written |
 | --- | --- | --- |
@@ -258,10 +258,15 @@ layer and layers, `nz` and `bd` nozzle and bed in degrees C, `fi` the file's
 name, and `no`, why there is no printer or no picture. A value that isn't
 known is left out and drawn as "--", never as a zero.
 
-A picture is cut into strips of 96 rows (the last may be shorter), each a
-baseline JPEG of its own of at most 16384 bytes, so the board decodes one
-between two passes of its loop. The board answers each strip on TX with
-`0x90`, u8 picture, u8 strip; at most two may be unanswered. A strip that
+A picture is cut into strips of 48 rows (the last may be shorter), each a
+baseline JPEG of its own of at most 8192 bytes, so the board decodes one
+between two passes of its loop. Only the strips that changed are sent, and
+each at least every 4 s; the first picture of a stream, and the one after a
+lost strip, has them all. `0x80` added to the strip number marks the last one
+of a picture. The board answers each strip on TX with `0x90`, u8 picture, u8
+strip, u8 milliseconds to decode it, u8 milliseconds of the longest pass of
+its loop since the last answer (both for the app's log); at most six may be
+unanswered. While pictures come it asks for Bluetooth's LE 2M speed. A strip that
 isn't answered within 1.5 s is lost, and the app goes on with the next
-picture. The board shows a picture only once every strip of it is there. The
+picture. The board redraws once a picture's last strip is there. The
 app stops when the board hasn't asked for 10 s, and during a firmware update.

@@ -58,6 +58,9 @@ bool director_button(bool main_button);
 // same twice running. During another scene or the screensaver he wraps that
 // up first. False when nothing will play: an alert is up, or minimal mode.
 bool director_play(int scene);
+// He's on for such a scene. It plays over the page shown (pages.h), which
+// stays where it is.
+bool director_playing(void);
 
 void director_set_liveliness(int level);
 // The screensaver's quiet time in minutes (0 = never); a screensaver it

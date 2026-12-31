@@ -182,6 +182,10 @@ impl Printer {
     /// The board shows its camera page (or left it).
     pub fn on_camera_ask(&mut self, ask: Option<CameraAsk>, now: i64) {
         self.asked = ask.map(|a| (a, now));
+        if ask.is_none() {
+            // It forgets its picture; the next stream starts with a whole one.
+            self.camera = None;
+        }
     }
 
     /// For the window; `None` with no printer set.
@@ -281,17 +285,23 @@ impl Shared {
 async fn send_pictures(mut sender: CameraSender, view: Arc<camera::View>) {
     let mut frame = 0u8;
     loop {
+        // Mostly asked for already, while the last one went out.
         view.want();
         let picture = loop {
             if let Some(p) = view.take() {
                 break p;
             }
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
         };
         frame = frame.wrapping_add(1);
-        if let Err(e) = sender.send(frame, &picture).await {
-            log::debug!("camera picture not sent: {e}");
-            tokio::time::sleep(Duration::from_secs(1)).await;
+        match sender.send(frame, &picture, || view.want()).await {
+            Ok(true) => {}
+            Ok(false) => view.start_over(),
+            Err(e) => {
+                log::debug!("camera picture not sent: {e}");
+                view.start_over();
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
         }
     }
 }
@@ -334,10 +344,10 @@ mod tests {
         while start.elapsed() < Duration::from_secs(15) {
             view.want();
             std::thread::sleep(Duration::from_millis(100));
-            if let Some(strips) = view.take() {
+            if let Some(p) = view.take() {
                 n += 1;
-                for (i, s) in strips.iter().enumerate() {
-                    std::fs::write(format!("{}/{i}.jpg", var("PRINTER_OUT")), s).unwrap();
+                for s in &p.changed {
+                    std::fs::write(format!("{}/{}.jpg", var("PRINTER_OUT"), s.index), &s.jpeg).unwrap();
                 }
             }
             let f = text(&p.frame(clawdmeter_core::unix_now(), CLOCK));

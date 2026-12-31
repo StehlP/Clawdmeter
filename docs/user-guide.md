@@ -613,7 +613,7 @@ firmware that knows them; older firmware keeps to the press.
   Volume repeats while you hold the button.
 - **Clawd**: a drop-down of his animations. The button brings him on screen to
   play the one you pick, or a different one each time with **Random**; press
-  again for another. An alert comes first. Boards with the minimal screen
+  again for another. It plays over the screen you are on. An alert comes first. Boards with the minimal screen
   don't play them.
 - **Other**: **Brightness** steps the screen brightness by 10% and brings up
   a bar you can drag on a touchscreen; **Sounds on/off** switches off the

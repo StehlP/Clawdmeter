@@ -589,7 +589,8 @@ static void button_run_press(ButtonSlot slot, ButtonGesture gesture, ButtonRun* 
         break;
     }
     case BTN_KIND_SCENE:
-        pages_home();
+        // Without the full-size sprite he plays it in his seat, on the meters.
+        if (!performer_available()) pages_home();
         director_play(b.scene);
         break;
     case BTN_KIND_NEXT_SCREEN:
