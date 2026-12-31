@@ -133,12 +133,14 @@ static bool camera_take(uint32_t gap_ms) {
     const uint8_t frame = s->frame, strip = s->strip, strips = s->strips;
     const bool last = s->last;
     const uint32_t from = millis();
-    if (decode_strip(*s, pixels)) {
+    const bool ok = decode_strip(*s, pixels);
+    if (ok) {
         strips_new |= (uint8_t)(1 << strip);
         strips_held |= (uint8_t)(1 << strip);
     }
     cam_rx_free(s);
-    ble_send_camera_ack(frame, strip, millis() - from, gap);
+    // One that can't be read isn't answered: the app counts it lost and its log shows it.
+    if (ok) ble_send_camera_ack(frame, strip, millis() - from, gap);
     gap = 0;
     if (!last || strips_held != (uint8_t)((1u << strips) - 1)) return false;
     have_picture = true;

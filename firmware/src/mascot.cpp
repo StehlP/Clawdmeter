@@ -9,15 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <esp_heap_caps.h>
+#include "pixel_text.h"
 #include "theme.h"
 
-LV_FONT_DECLARE(font_styrene_48);
-LV_FONT_DECLARE(font_styrene_28);
-LV_FONT_DECLARE(font_styrene_24);
-LV_FONT_DECLARE(font_styrene_20);
-LV_FONT_DECLARE(font_styrene_16);
-LV_FONT_DECLARE(font_styrene_14);
-LV_FONT_DECLARE(font_styrene_12);
 
 // ─── Sprites ─────────────────────────────────────────────────────────────────
 static lv_obj_t*      img = NULL;        // corner Clawd
@@ -139,64 +133,71 @@ static int  left_edge(int y)  { int a, b; panel_row_span(screen_w, screen_h, rou
 static int  right_edge(int y) { int a, b; panel_row_span(screen_w, screen_h, round_panel, y, &a, &b); return b; }
 
 // ─── The sign ────────────────────────────────────────────────────────────────
-static const lv_font_t* const SIGN_FONTS[] = { &font_styrene_48, &font_styrene_28, &font_styrene_24,
-                                               &font_styrene_20, &font_styrene_16, &font_styrene_14, &font_styrene_12 };
 static const char* const SIGN_POSE = "pointing";     // opens with both hands up...
 static const uint16_t SIGN_UP = 4, SIGN_FROM = 1, SIGN_TO = 10;   // ...from here to there
 static lv_obj_t* sign = NULL;
 static char      sign_text[80] = "";
 static int       sign_cell = 0;        // the size it was made for
 
-// The longest word's width: a line is never narrower, so none is cut in two.
-static int sign_word(const lv_font_t* f) {
-    char word[sizeof(sign_text)];
-    int widest = 0;
-    for (const char* p = sign_text; *p;) {
-        const size_t n = strcspn(p, " ");
-        memcpy(word, p, n);
-        word[n] = '\0';
-        lv_point_t s;
-        lv_text_get_size(&s, word, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (s.x > widest) widest = s.x;
-        p += n;
-        while (*p == ' ') p++;
+static int        sign_px = 1;          // one pixel of its letters
+static PixelLines sign_lines;           // into sign_text
+
+static void sign_draw(lv_event_t* e) {
+    lv_layer_t* layer = lv_event_get_layer(e);
+    lv_area_t box;
+    lv_obj_get_coords(lv_event_get_target_obj(e), &box);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = THEME_BG;
+    d.bg_opa = LV_OPA_COVER;
+    const int rows = PIXEL_ROWS + (sign_lines.count - 1) * PIXEL_LINE_STEP;
+    int y = box.y1 + (lv_area_get_height(&box) - rows * sign_px) / 2;
+    for (int n = 0; n < sign_lines.count; n++, y += PIXEL_LINE_STEP * sign_px) {
+        const char* s = sign_lines.at[n];
+        int px = box.x1 + (lv_area_get_width(&box) - pixel_text_width(s, sign_lines.len[n]) * sign_px) / 2;
+        for (size_t i = 0; i < sign_lines.len[n]; i++) {
+            uint8_t g[5];
+            const int w = s[i] == ' ' ? 0 : pixel_glyph(s[i], g);
+            for (int col = 0; col < w; col++) {
+                for (int from = 0; from < PIXEL_ROWS; from++) {      // a run of squares at a time
+                    if (!(g[col] & (1 << from))) continue;
+                    int to = from;
+                    while (to < PIXEL_ROWS && (g[col] & (1 << to))) to++;
+                    const lv_area_t run = { px + col * sign_px, y + from * sign_px,
+                                            px + (col + 1) * sign_px - 1, y + to * sign_px - 1 };
+                    lv_draw_rect(layer, &d, &run);
+                    from = to;
+                }
+            }
+            px += (s[i] == ' ' ? 3 : w + 1) * sign_px;
+        }
     }
-    return widest + 1;
 }
 
 static lv_obj_t* sign_make(int c, int feet) {
     lv_obj_t* o = lv_obj_create(lv_obj_get_parent(img));
     lv_obj_remove_style_all(o);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-    const int edge = c > 4 ? c / 2 : 2, pad = c * 3 / 2 > 4 ? c * 3 / 2 : 4;
-    // The largest words that fit above his hands and across, on two lines at most.
-    const int wide = screen_w * (round_panel ? 6 : 8) / 10 - 2 * (pad + edge);
-    const int high = feet - 21 * c - 2 * edge - pad;
-    const lv_font_t* f = SIGN_FONTS[0];
-    lv_point_t size = { 0, 0 };
-    for (const lv_font_t* g : SIGN_FONTS) {
-        f = g;
-        const int line = lv_font_get_line_height(g);
-        if (line > 5 * c + 8) continue;         // no larger than he is
-        int across = sign_word(g) > 20 * c ? sign_word(g) : 20 * c;
-        if (across > wide) across = wide;
-        lv_text_get_size(&size, sign_text, g, 0, 0, across, LV_TEXT_FLAG_NONE);
-        if (sign_word(g) <= wide && size.y <= high && size.y <= 2 * line) break;
+    // Letters on half his own grid, smaller where the words don't fit above
+    // his hands and across, on two lines at most.
+    const int wide = screen_w * (round_panel ? 6 : 8) / 10;
+    int edge, w, h;
+    for (sign_px = c > 4 ? c / 2 : 2;; sign_px--) {
+        edge = sign_px > 2 ? sign_px : 2;
+        const int across = (wide - 2 * edge) / sign_px - 4;
+        // No wider than he is, if two lines do.
+        sign_lines = pixel_wrap(sign_text, 20 * c / sign_px < across ? 20 * c / sign_px : across);
+        if (!sign_lines.whole) sign_lines = pixel_wrap(sign_text, across);
+        w = (sign_lines.width + 4) * sign_px + 2 * edge;
+        h = (PIXEL_ROWS + (sign_lines.count - 1) * PIXEL_LINE_STEP + 4) * sign_px + 2 * edge;
+        if (sign_px == 1 || (sign_lines.whole && h <= feet - 21 * c)) break;
     }
-    if (size.y > 2 * lv_font_get_line_height(f)) size.y = 2 * lv_font_get_line_height(f);
-    lv_obj_set_size(o, size.x + 2 * (pad + edge), size.y + pad + 2 * edge);
+    lv_obj_set_size(o, w < wide ? w : wide, h);
     lv_obj_set_style_bg_color(o, THEME_TEXT, 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(o, THEME_DIM, 0);
     lv_obj_set_style_border_width(o, edge, 0);
-    lv_obj_t* l = lv_label_create(o);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(l, f, 0);
-    lv_obj_set_style_text_color(l, THEME_BG, 0);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_size(l, size.x + 2, size.y);
-    lv_label_set_text(l, sign_text);
-    lv_obj_center(l);
+    lv_obj_add_event_cb(o, sign_draw, LV_EVENT_DRAW_MAIN_END, nullptr);
     return o;
 }
 

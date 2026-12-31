@@ -357,8 +357,9 @@ fn jpeg(rgb: &[u8], width: usize) -> Option<Vec<u8>> {
         let mut jpeg = Vec::new();
         let mut enc = Encoder::new(&mut jpeg, q);
         enc.set_sampling_factor(SamplingFactor::F_2_2);
-        // Tables made for this strip: smaller, for the same picture.
-        enc.set_optimized_huffman_tables(true);
+        // The standard tables: with ones made for the strip the encoder writes
+        // a scan per colour, which the board's decoder (TJpgDec) refuses.
+        enc.set_optimized_huffman_tables(false);
         enc.encode(rgb, width as u16, (rgb.len() / width / 3) as u16, ColorType::Rgb).ok()?;
         (jpeg.len() <= STRIP_BYTES_MAX).then_some(jpeg)
     })
@@ -413,6 +414,17 @@ mod tests {
             .collect();
         let made = jpeg(&noise[..480 * STRIP_ROWS * 3], 480).expect("a strip that fits");
         assert!(made.len() <= STRIP_BYTES_MAX && made.starts_with(&[0xff, 0xd8]));
+    }
+
+    #[test]
+    fn a_strip_is_one_scan_of_all_colours() {
+        let made = jpeg(&vec![90; 480 * STRIP_ROWS * 3], 480).unwrap();
+        let mut at = 2;
+        while made[at + 1] != 0xda {
+            assert_ne!(made[at + 1], 0xc2, "not progressive");
+            at += 2 + usize::from(u16::from_be_bytes([made[at + 2], made[at + 3]]));
+        }
+        assert_eq!(made[at + 4], 3, "what TJpgDec reads");
     }
 
     #[test]
