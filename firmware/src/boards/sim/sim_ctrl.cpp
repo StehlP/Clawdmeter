@@ -23,6 +23,7 @@
 #include "../../hal/board_caps.h"
 #include "../../hal/input_hal.h"
 #include "../../display_geometry.h"
+#include "../../printer_screen.h"
 #include <Arduino.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -134,6 +135,14 @@ static void handle(char* req) {
         write_all(px, bytes);
     } else if (!strcmp(req, "payload")) {
         sim_ble_push(arg);
+        reply("ok");
+    } else if (!strcmp(req, "printer")) {
+        // A printer frame (printer.h) in hex, as the app writes it.
+        uint8_t f[520];
+        size_t n = 0;
+        unsigned b;
+        while (n < sizeof(f) && sscanf(arg + 2 * n, "%2x", &b) == 1) f[n++] = (uint8_t)b;
+        printer_on_frame(f, n);
         reply("ok");
     } else if (!strcmp(req, "link")) {
         sim_ble_set_link(atoi(arg) != 0);

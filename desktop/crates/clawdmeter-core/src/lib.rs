@@ -16,6 +16,7 @@
 //! * [`payload`]: the JSON the firmware parses; [`buttons`]: what its buttons do.
 //! * [`themes`]: the device's colour presets.
 //! * [`rate`]: the slow-clock mood.
+//! * [`printer`]: a Bambu Lab 3D printer's print and camera, for the device.
 //! * [`engine`]: all of the above as one I/O-free state machine.
 //! * [`autostart`], [`launch`], [`platform`]: start-at-login, the path to
 //!   launch the app by, and host queries.
@@ -39,6 +40,7 @@ pub mod oauth;
 pub mod paths;
 pub mod payload;
 pub mod platform;
+pub mod printer;
 pub mod probe;
 pub mod rate;
 pub mod selector;

@@ -261,6 +261,13 @@ pub struct StatusSnapshot {
     /// The presses whose script didn't run or ended with an error.
     #[serde(default)]
     pub script_errors: Vec<crate::scripts::ScriptError>,
+    /// The 3D printer, when one is set.
+    #[serde(default)]
+    pub printer: Option<crate::printer::PrinterStatus>,
+    /// The connected board has the printer's pages (`None`: unknown, as for
+    /// `device_env`).
+    #[serde(default)]
+    pub device_printer: Option<bool>,
 }
 
 impl StatusSnapshot {
@@ -334,6 +341,8 @@ impl StatusSnapshot {
             device_ota_slot: s.device.as_ref().map(|d| d.ota_slot),
             firmware_update: s.firmware_update.as_ref().map(|u| UpdateSnapshot::from_update(s.firmware_update_id, u)),
             script_errors: s.script_errors.clone(),
+            printer: s.printer.clone(),
+            device_printer: s.device.as_ref().map(|d| d.printer == 1),
         }
     }
 

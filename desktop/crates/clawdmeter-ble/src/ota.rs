@@ -47,6 +47,9 @@ pub struct DeviceInfo {
     /// The update protocol it speaks.
     #[serde(rename = "otav", default)]
     pub ota_proto: u32,
+    /// 1: it has the 3D printer's pages.
+    #[serde(rename = "prn", default)]
+    pub printer: u32,
 }
 
 impl DeviceInfo {

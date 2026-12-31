@@ -16,6 +16,8 @@ log.workspace = true
 unicode-normalization.workspace = true
 ureq.workspace = true
 sha2.workspace = true
+md-5.workspace = true
+base64.workspace = true
 
 # The OS's light/dark mode for the System theme (`platform::AppearanceWatch`).
 [target.'cfg(target_os = "linux")'.dependencies]

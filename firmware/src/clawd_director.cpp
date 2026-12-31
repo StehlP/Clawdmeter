@@ -9,6 +9,7 @@
 #include "idle.h"
 #include "minimal_mode.h"
 #include "ota_ui.h"
+#include "pages.h"
 #include "popup.h"
 #include "hal/board_caps.h"
 #include "usage_rate.h"
@@ -368,6 +369,11 @@ static void indev_cb(lv_event_t* e) {
     // The firmware-update screen covers everything and takes every tap: one
     // that allows the update mustn't bring his face up over it or end an alert.
     if (ota_ui_visible() || popup_takes_taps()) return;
+    // The printer pages keep their touches; a face up over one still drops.
+    if (pages_take_touch() && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
+        engage();
+        return;
+    }
     lv_point_t p = { 0, 0 };
     if (touch_indev) lv_indev_get_point(touch_indev, &p);
     director_tap(p.x);
@@ -780,7 +786,7 @@ void director_tick(void) {
     const int activity = signals_activity();
     show_gate_update(&show_gate, now, activity, &clawd_tuning());
     // Tool calls flowing (PostToolUse) are hook events too: you're working.
-    if (activity > 0) last_engagement = now;
+    if (activity > 0 || pages_hold_face()) last_engagement = now;
     face_tick();
 
     switch (beat) {

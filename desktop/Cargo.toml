@@ -34,6 +34,13 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 espflash = { version = "~4.5", default-features = false, features = ["serialport"] }
 serialport = { version = "4", default-features = false }
 unicode-normalization = "0.1"
+md-5 = "0.10"
+base64 = "0.22"
+# The 3D printer's TLS (ureq already brings it in) and its camera's pictures:
+# H.264 decoded by OpenH264, built from source, and JPEGs for the board.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+openh264 = { version = "0.9", default-features = false, features = ["source"] }
+jpeg-encoder = "0.7"
 
 # gpui 0.2.2 pulls xattr 0.2.3 (via zed-async-tar), which no longer builds
 # against current libc on Linux (ENOATTR was removed; it is ENODATA there).

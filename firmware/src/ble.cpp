@@ -15,6 +15,8 @@
 #include "hal/board_caps.h"
 #include "ota.h"
 #include "ota_proto.h"
+#include "printer.h"
+#include "printer_screen.h"
 
 #define DEVICE_NAME "Clawdmeter"
 
@@ -312,6 +314,9 @@ private:
 
 static NotifySubscribers kbd_subscribers, consumer_subscribers;
 static NotifySubscribers tx_subscribers(false);
+// The MTU of the link the printer frames come over: what a camera write can
+// carry, which the app can't always tell.
+static volatile uint16_t printer_mtu = 23;
 
 // The last report of each kind that a subscriber didn't take; ble_tick()
 // sends it again. A report is the whole state, so a resend can't reorder.
@@ -463,6 +468,12 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
             return;
         }
         NimBLEAttValue v = chr->getValue();
+        // The app's 3D printer shares the characteristic (printer.h).
+        if (v.length() && (v.data()[0] == PRN_OP_STATE || v.data()[0] == PRN_OP_CAMERA)) {
+            printer_mtu = info.getMTU();
+            printer_on_frame(v.data(), v.length());
+            return;
+        }
         ota_on_frame(v.data(), v.length(), info.getConnHandle(), info.getMTU());
     }
 };
@@ -602,10 +613,11 @@ void ble_init(void) {
 
     // Who this is, for the app: the env picks the update image, the version
     // says whether one is due, `ota` is the update slot's size (0: USB only)
-    // and `otav` the update protocol (ota_proto.h).
+    // and `otav` the update protocol (ota_proto.h). `prn`: it takes the
+    // printer frames (printer.h).
     info_char = svc->createCharacteristic(INFO_CHAR_UUID, NIMBLE_PROPERTY::READ);
     char info[160];
-    snprintf(info, sizeof(info), "{\"env\":\"%s\",\"ver\":\"%s\",\"rev\":\"%s\",\"ota\":%lu,\"otav\":%d}",
+    snprintf(info, sizeof(info), "{\"env\":\"%s\",\"ver\":\"%s\",\"rev\":\"%s\",\"ota\":%lu,\"otav\":%d,\"prn\":1}",
              CLAWD_ENV, CLAWD_VERSION, board_hal_rev(), (unsigned long)ota_slot_size(), OTA_PROTO_VERSION);
     info_char->setValue((const uint8_t*)info, strlen(info));
 
@@ -813,6 +825,21 @@ bool ble_send_run(int press) {
     tx_char->setValue(msg);
     tx_send_event();
     return true;
+}
+
+void ble_send_camera(int w, int h) {
+    if (state != BLE_STATE_CONNECTED || !tx_char) return;
+    char msg[32];
+    if (w > 0) snprintf(msg, sizeof(msg), "{\"cam\":[%d,%d,%u]}", w, h, printer_mtu);
+    else snprintf(msg, sizeof(msg), "{\"cam\":0}");
+    tx_char->setValue(msg);
+    tx_send_event();
+}
+
+void ble_send_camera_ack(uint8_t frame, uint8_t strip) {
+    if (state != BLE_STATE_CONNECTED || !tx_char) return;
+    const uint8_t ack[3] = { PRN_CAM_ACK, frame, strip };
+    tx_subscribers.send(tx_char, ack, sizeof(ack));
 }
 
 void ble_send_mute(bool muted) {

@@ -237,6 +237,8 @@ void ui_set_alert_text(const char*) {}
 bool idle_is_asleep(void) { return world.asleep; }
 bool ota_ui_visible(void) { return false; }
 bool popup_takes_taps(void) { return false; }
+bool pages_take_touch(void) { return false; }
+bool pages_hold_face(void) { return false; }
 bool minimal_mode(void) { return false; }
 int  usage_rate_base_group(void) { return RATE_ACTIVE; }
 int  signals_activity(void) { return world.activity; }

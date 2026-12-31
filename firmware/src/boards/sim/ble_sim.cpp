@@ -148,6 +148,8 @@ const char* ble_get_data(void) {
 void ble_send_ack(void)  {}
 void ble_send_nack(void) { printf("[sim] payload NACKed — check the scenario JSON\n"); }
 void ble_request_refresh(void) {}
+void ble_send_camera(int w, int h) { printf("[sim] TX {\"cam\":[%d,%d]}\n", w, h); }
+void ble_send_camera_ack(uint8_t frame, uint8_t strip) { printf("[sim] TX cam ack %u %u\n", frame, strip); }
 void ble_send_dismiss(void) { printf("[sim] TX {\"dismiss\":true}\n"); }
 void ble_send_next_account(void) { printf("[sim] TX {\"next\":true}\n"); }
 bool ble_send_run(int press) {

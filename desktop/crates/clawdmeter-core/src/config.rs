@@ -16,6 +16,7 @@ use crate::buttons::{press_from_number, press_number, PRESSES};
 pub use crate::buttons::{Button, ButtonAction, ButtonActions, Gesture};
 use crate::paths::Paths;
 use crate::platform::Appearance;
+use crate::printer::PrinterConfig;
 use crate::themes::{self, FollowTheme, ThemePreset};
 
 /// Default seconds between `/usage` polls while a session is working
@@ -820,6 +821,9 @@ pub struct Settings {
     /// `buttons::press_number`: `button_<b>[_double|_hold]_script`. Kept when
     /// the button is given something else.
     pub scripts: [Option<PathBuf>; PRESSES],
+    /// The 3D printer the device shows (`printer_ip` and `printer_code`):
+    /// `None` until both are there and make sense.
+    pub printer: Option<PrinterConfig>,
     /// Which colours the device uses (`theme`); [`Settings::colors`] is
     /// the palette it gets as `th`, given the OS's appearance.
     pub theme: DeviceTheme,
@@ -1043,6 +1047,7 @@ impl Settings {
                 }
                 buttons
             },
+            printer: PrinterConfig::parse(cfg.get("printer_ip").unwrap_or(""), cfg.get("printer_code").unwrap_or("")),
             scripts: std::array::from_fn(|n| {
                 cfg.get(&script_key(n)).filter(|s| !s.is_empty()).map(|s| paths.expand_tilde(s))
             }),
@@ -1230,6 +1235,18 @@ impl Settings {
             let a = self.buttons.get(b, g);
             if current.buttons.get(b, g) != a {
                 cfg.set(b.config_key(g), &a.as_str());
+            }
+        }
+        if current.printer != self.printer {
+            match &self.printer {
+                Some(p) => {
+                    cfg.set("printer_ip", &p.ip.to_string());
+                    cfg.set("printer_code", &p.code);
+                }
+                None => {
+                    cfg.remove("printer_ip");
+                    cfg.remove("printer_code");
+                }
             }
         }
         for (n, file) in self.scripts.iter().enumerate().filter(|(n, file)| current.scripts[*n] != **file) {
@@ -1570,6 +1587,14 @@ mod tests {
         s.apply_to(&mut cfg, &paths());
         assert_eq!(cfg.get("button_pwr_double_script"), Some("/home/u/my scripts/lights.sh"));
         assert_eq!(Settings::from_config(&cfg, &paths(), None).scripts, s.scripts);
+        s.printer = PrinterConfig::parse("192.168.1.50", "SECRET99");
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!(cfg.get("printer_ip"), Some("192.168.1.50"));
+        assert_eq!(Settings::from_config(&cfg, &paths(), None).printer, s.printer);
+        assert!(!format!("{s:?}").contains("SECRET99"), "the code stays out of logs");
+        s.printer = None;
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!((cfg.get("printer_ip"), cfg.get("printer_code")), (None, None));
         s.set_script(Button::Pwr, Gesture::Double, None);
         s.apply_to(&mut cfg, &paths());
         assert_eq!(cfg.get("button_pwr_double_script"), None);

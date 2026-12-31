@@ -266,6 +266,10 @@ is faked behind `FlashHardware`.
   (12), `clawd-color` (13), `script` (14: the board sends `{"run":n}`,
   `DeviceEvent::Run`, and `scripts.rs` runs the file in this press's own key,
   `button_<b>[_double|_hold]_script`; never a path from the device),
+  `printer_ip` and `printer_code` (a Bambu Lab printer, `PrinterConfig`: a
+  private IPv4 address and its access code; the code is never logged, drawn
+  or put in the status; `printer/` follows its MQTT reports and, while the
+  board asks with `DeviceEvent::Camera`, its RTSP camera),
   `clawd <scene>` (`Scene`: `random`, `dance`, …, code `0x30000 | number`; the numbers match the firmware's `button_scene_name` and never change), `next-account` (code 7: the board sends
   `{"next":true}` on TX, `DeviceEvent::NextAccount`; the daemon reads the
   config, saves `Engine::next_device_account` (the next of the drop-down's

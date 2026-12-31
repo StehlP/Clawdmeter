@@ -51,6 +51,7 @@ pub use ota::DeviceInfo;
 pub use reconnect::Reconnect;
 pub use watch::{should_wake, spawn_watcher, Sighting, Wake, Wakeups};
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -63,6 +64,7 @@ use btleplug::api::{
     BDAddr, Central, Characteristic, Peripheral as _, RetrievePeripheralsOptions, ScanFilter, WriteType,
 };
 use btleplug::platform::{Adapter, Peripheral};
+use clawdmeter_core::printer::{self, CameraAsk};
 use futures::{Stream, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
@@ -420,6 +422,9 @@ pub enum DeviceEvent {
     /// TX `{"run":n}`: a button set to "Run a script" was pressed; `n` is
     /// which press it was. The file is this computer's to know.
     Run(u8),
+    /// TX `{"cam":[w,h,mtu]}`: its camera page is up and wants pictures (said
+    /// again every few seconds); `None`, `{"cam":0}`: no more.
+    Camera(Option<CameraAsk>),
     /// TX `{"ack":true}`: a payload parsed on the board (sent after the
     /// board has taken it, so a freshly updated image is kept).
     Ack,
@@ -444,6 +449,8 @@ pub fn device_event(uuid: Uuid, value: &[u8]) -> Option<DeviceEvent> {
         Some(DeviceEvent::NextAccount)
     } else if let Some(n) = text.strip_prefix("{\"run\":").and_then(|r| r.strip_suffix('}')) {
         n.parse().ok().map(DeviceEvent::Run)
+    } else if let Some(ask) = CameraAsk::parse(value) {
+        Some(DeviceEvent::Camera(ask))
     } else if text.contains("\"mute\":") {
         Some(DeviceEvent::Muted(text.contains("\"mute\":true")))
     } else {
@@ -464,6 +471,8 @@ pub struct DeviceLink {
     ota: Option<Characteristic>,
     /// Where the forwarder sends update replies while an update runs.
     replies: ReplyTap,
+    /// And the answers to camera strips while the camera is sent.
+    strips: CameraTap,
     /// Dropping it stops the notification forwarder.
     forwarder: Option<oneshot::Sender<()>>,
     /// The reconnect after an update must stay able to receive ACCEPTED.
@@ -473,6 +482,8 @@ pub struct DeviceLink {
 
 /// The running update's reply channel, if any.
 type ReplyTap = Arc<Mutex<Option<mpsc::UnboundedSender<ota::Reply>>>>;
+/// Where the board's answers to camera strips go: picture and strip.
+type CameraTap = Arc<Mutex<Option<mpsc::UnboundedSender<(u8, u8)>>>>;
 
 impl std::fmt::Debug for DeviceLink {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -606,12 +617,12 @@ impl DeviceLink {
             .cloned()
             .collect();
         let mut forwarder = None;
-        let replies = ReplyTap::default();
+        let (replies, strips) = (ReplyTap::default(), CameraTap::default());
         if !notifying.is_empty() {
             // Listen before subscribing: the device fires its REQ notify
             // inside the subscribe (it asks only when it has no data yet).
             match tokio::time::timeout(opts.subscribe_timeout, p.notifications()).await {
-                Ok(Ok(stream)) => forwarder = Some(spawn_event_forwarder(stream, tx, replies.clone())),
+                Ok(Ok(stream)) => forwarder = Some(spawn_event_forwarder(stream, tx, replies.clone(), strips.clone())),
                 Ok(Err(e)) => log::warn!("no notification stream: {e}"),
                 Err(_) => log::warn!("opening notification stream timed out"),
             }
@@ -659,6 +670,7 @@ impl DeviceLink {
             info,
             ota,
             replies,
+            strips,
             forwarder,
             tx_subscribed,
             require_ota: opts.required_key.is_some(),
@@ -727,6 +739,27 @@ impl DeviceLink {
         self.info.as_ref()
     }
 
+    /// The board has the 3D printer's pages, and this link can feed them.
+    pub fn shows_printer(&self) -> bool {
+        self.ota.is_some() && self.info.as_ref().is_some_and(|i| i.printer == 1)
+    }
+
+    /// Write one printer frame ([`clawdmeter_core::printer`]). It goes to the
+    /// update characteristic, which only the board's owner may write.
+    pub async fn write_printer(&self, frame: &[u8]) -> Result<(), LinkError> {
+        let ota = self.ota.as_ref().ok_or(LinkError::MissingCharacteristic)?;
+        write_bounded(&self.peripheral, ota, frame, WriteType::WithResponse).await
+    }
+
+    /// A handle that sends camera pictures over this link, for the MTU the
+    /// board gave. The last one made gets the board's answers.
+    pub fn camera(&self, mtu: u16) -> Option<CameraSender> {
+        let ota = self.ota.clone().filter(|_| self.shows_printer())?;
+        let (tx, answers) = mpsc::unbounded_channel();
+        *self.strips.lock().ok()? = Some(tx);
+        Some(CameraSender { peripheral: self.peripheral.clone(), ota, answers, mtu, waiting: VecDeque::new() })
+    }
+
     /// A handle that sends a firmware update over this link, when the board
     /// takes one ([`DeviceInfo::can_update`]). It shares the connection, so
     /// it works only while this link is up.
@@ -743,6 +776,60 @@ impl DeviceLink {
             replies: self.replies.clone(),
             with_response: false,
         })
+    }
+}
+
+async fn write_bounded(p: &Peripheral, to: &Characteristic, data: &[u8], how: WriteType) -> Result<(), LinkError> {
+    match tokio::time::timeout(Duration::from_secs(10), p.write(to, data, how)).await {
+        Ok(r) => r.map_err(LinkError::Ble),
+        Err(_) => Err(LinkError::Timeout("write")),
+    }
+}
+
+/// Strips the board can hold unanswered.
+const STRIPS_AHEAD: usize = 2;
+/// A strip not answered for this long was lost.
+const STRIP_WAIT: Duration = Duration::from_millis(1500);
+
+/// Sends the 3D printer's camera pictures (from [`DeviceLink::camera`]).
+pub struct CameraSender {
+    peripheral: Peripheral,
+    ota: Characteristic,
+    answers: mpsc::UnboundedReceiver<(u8, u8)>,
+    mtu: u16,
+    /// Strips sent and not answered yet, oldest first.
+    waiting: VecDeque<(u8, u8)>,
+}
+
+impl CameraSender {
+    /// Send one picture, no faster than the board shows it. `Ok(false)`: a
+    /// strip was lost, so the rest is left out; the next picture starts
+    /// afresh.
+    pub async fn send(&mut self, frame: u8, strips: &[Vec<u8>]) -> Result<bool, LinkError> {
+        for (i, strip) in strips.iter().enumerate() {
+            while self.waiting.len() >= STRIPS_AHEAD {
+                match tokio::time::timeout(STRIP_WAIT, self.answers.recv()).await {
+                    Ok(Some(done)) => answered(&mut self.waiting, done),
+                    Ok(None) => return Err(LinkError::Timeout("camera")),
+                    Err(_) => {
+                        self.waiting.clear();
+                        return Ok(false);
+                    }
+                }
+            }
+            for w in printer::strip_writes(frame, i as u8, strips.len() as u8, strip, self.mtu) {
+                write_bounded(&self.peripheral, &self.ota, &w, WriteType::WithoutResponse).await?;
+            }
+            self.waiting.push_back((frame, i as u8));
+        }
+        Ok(true)
+    }
+}
+
+/// An answer also stands for the strips sent before it.
+fn answered(waiting: &mut VecDeque<(u8, u8)>, done: (u8, u8)) {
+    if let Some(i) = waiting.iter().position(|w| *w == done) {
+        waiting.drain(..=i);
     }
 }
 
@@ -1214,6 +1301,7 @@ fn spawn_event_forwarder(
     mut stream: Pin<Box<dyn Stream<Item = btleplug::api::ValueNotification> + Send>>,
     tx: mpsc::UnboundedSender<DeviceEvent>,
     replies: ReplyTap,
+    strips: CameraTap,
 ) -> oneshot::Sender<()> {
     let (stop, mut stopped) = oneshot::channel::<()>();
     tokio::spawn(async move {
@@ -1223,6 +1311,12 @@ fn spawn_event_forwarder(
                 _ = &mut stopped => None,
             };
             let Some(n) = n else { break };
+            if let (TX_UUID, [printer::CAMERA_ACK, frame, strip]) = (n.uuid, n.value.as_slice()) {
+                if let Some(t) = strips.lock().ok().as_ref().and_then(|t| t.as_ref()) {
+                    let _ = t.send((*frame, *strip));
+                }
+                continue;
+            }
             // Update replies share TX with the JSON acks; they go to the
             // running update, if any.
             if n.uuid == TX_UUID && ota::is_reply(&n.value) {
@@ -1352,11 +1446,23 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_covers_the_strips_before_it() {
+        let mut w = VecDeque::from([(1, 2), (1, 3), (2, 0)]);
+        answered(&mut w, (9, 9));
+        assert_eq!(w.len(), 3);
+        answered(&mut w, (1, 3));
+        assert_eq!(w, [(2, 0)]);
+    }
+
+    #[test]
     fn device_events() {
         assert_eq!(device_event(REQ_UUID, &[1]), Some(DeviceEvent::Refresh));
         assert_eq!(device_event(TX_UUID, br#"{"dismiss":true}"#), Some(DeviceEvent::Dismissed));
         assert_eq!(device_event(TX_UUID, br#"{ "dismiss": true }"#), Some(DeviceEvent::Dismissed));
         assert_eq!(device_event(TX_UUID, br#"{"next":true}"#), Some(DeviceEvent::NextAccount));
+        let ask = CameraAsk { width: 480, height: 352, mtu: 517 };
+        assert_eq!(device_event(TX_UUID, br#"{"cam":[480,352,517]}"#), Some(DeviceEvent::Camera(Some(ask))));
+        assert_eq!(device_event(TX_UUID, br#"{"cam":0}"#), Some(DeviceEvent::Camera(None)));
         assert_eq!(device_event(TX_UUID, br#"{"mute":true}"#), Some(DeviceEvent::Muted(true)));
         assert_eq!(device_event(TX_UUID, br#"{"mute":false}"#), Some(DeviceEvent::Muted(false)));
         assert_eq!(device_event(TX_UUID, br#"{"ack":true}"#), Some(DeviceEvent::Ack));

@@ -17,9 +17,11 @@ use clawdmeter_ble::{
 use clawdmeter_core::attention::AttentionInbox;
 use clawdmeter_core::backoff;
 use clawdmeter_core::codex::{self, CodexCache};
+use clawdmeter_core::config::ClockMode;
 use clawdmeter_core::engine::PollPlan;
 use clawdmeter_core::events::{EventTail, HookKind};
 use clawdmeter_core::platform::AppearanceWatch;
+use clawdmeter_core::printer::EndClock;
 use clawdmeter_core::probe;
 use clawdmeter_core::usage;
 use clawdmeter_core::{unix_now, Engine, EngineStatus, HostClock, Paths, Settings, WriteKind};
@@ -28,6 +30,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::claude_app::{ClaudeAppEvent, ClaudeAppWatch};
+use crate::printer::{Printer, PrinterStatus};
 use crate::scripts::{ScriptError, Scripts};
 
 /// Loop tick: events reach the device within about this long.
@@ -363,6 +366,8 @@ pub struct Status {
     pub firmware_update_id: u64,
     /// The presses whose script failed.
     pub script_errors: Vec<ScriptError>,
+    /// The 3D printer, when one is set.
+    pub printer: Option<PrinterStatus>,
 }
 
 /// Handle held by the UI.
@@ -519,6 +524,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     note_missing_folders(&paths, &mut engine);
 
     let mut scripts = Scripts::new(&paths);
+    let mut printer = Printer::default();
     let mut link: Option<DeviceLink> = None;
     let mut device_events: Option<DeviceEvents> = None;
     let mut connecting: Option<JoinHandle<ConnectResult>> = None;
@@ -669,6 +675,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                         reload_settings(&paths, &mut engine, &mut claude);
                         scripts.run(press, engine.settings());
                     }
+                    DeviceEvent::Camera(ask) => printer.on_camera_ask(ask, now),
                     DeviceEvent::Muted(muted) => {
                         log::info!("sounds {} on the device", if muted { "off" } else { "on" });
                         engine.on_device_muted(muted);
@@ -928,6 +935,19 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             }
         }
 
+        // ---- 3D printer ----
+        printer.configure(engine.settings().printer.as_ref());
+        let updating = firmware_update.as_ref().is_some_and(FirmwareUpdate::running);
+        let clock = EndClock {
+            utc_offset_secs: clawdmeter_core::platform::utc_offset_secs(),
+            twelve_hour: match engine.settings().clock {
+                ClockMode::H12 => true,
+                ClockMode::H24 => false,
+                ClockMode::Auto | ClockMode::Off => host.prefers_12h,
+            },
+        };
+        printer.tick(link.as_ref().filter(|l| !updating && l.shows_printer()), now, clock).await;
+
         let _ = status.send(Status {
             link: link_state.clone(),
             engine: engine.status(now),
@@ -937,6 +957,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             firmware_update: firmware_update.clone(),
             firmware_update_id,
             script_errors: scripts.errors(),
+            printer: printer.status(now),
         });
     }
 }
@@ -1075,6 +1096,7 @@ mod tests {
             rev: String::new(),
             ota_slot: 1,
             ota_proto: 1,
+            printer: 1,
         }
     }
 

@@ -11,7 +11,11 @@
 #include "hal/board_caps.h"
 #include "hal/power_hal.h"
 #include "layout.h"
+#include "ota_ui.h"
 #include "minimal_mode.h"
+#include "popup.h"
+#include "printer.h"
+#include "printer_screen.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -53,6 +57,21 @@ static lv_obj_t* make_label(const lv_font_t* font, lv_color_t color, const char*
     lv_obj_set_style_text_color(l, color, 0);
     lv_label_set_text(l, text);
     return l;
+}
+
+int pages_draw_digit(lv_layer_t* layer, char c, int x, int y, int cell, lv_color_t color) {
+    const uint16_t bits = c >= '0' && c <= '9' ? DIGITS[c - '0'] : c == '%' ? 0x52A5 : 0x01C0;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = color;
+    d.bg_opa = LV_OPA_COVER;
+    for (int b = 0; b < 15; b++) {
+        if (!(bits & (0x4000 >> b))) continue;
+        const int32_t sx = x + b % 3 * cell, sy = y + b / 3 * cell;
+        const lv_area_t s = { sx, sy, sx + cell - 1, sy + cell - 1 };
+        lv_draw_rect(layer, &d, &s);
+    }
+    return 4 * cell;
 }
 
 static void draw_digits(lv_event_t* e) {
@@ -202,14 +221,19 @@ static void build(void) {
     lv_obj_clear_flag(sheet, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(sheet, THEME_BG, 0);
     lv_obj_set_style_bg_opa(sheet, LV_OPA_COVER, 0);
-    if (page == PAGE_CLOCK) build_clock(g);
-    else build_board(g);
+    switch (page) {
+    case PAGE_CLOCK:  build_clock(g); break;
+    case PAGE_PRINT:  printer_build_progress(sheet); break;
+    case PAGE_CAMERA: printer_build_camera(sheet); break;
+    default:          build_board(g); break;
+    }
 }
 
 void pages_rebuild(void) {
     if (sheet) lv_obj_delete(sheet);
     sheet = digits = date = nullptr;
     for (lv_obj_t*& r : rows) r = nullptr;
+    printer_unbuild();
 }
 
 void pages_home(void) {
@@ -217,22 +241,51 @@ void pages_home(void) {
     pages_rebuild();
 }
 
+static bool page_exists(Page p) {
+    return p == PAGE_PRINT ? printer_present() : p == PAGE_CAMERA ? printer_has_camera() : true;
+}
+
 void pages_next(void) {
     // The alert is on the meters: its message stays in sight.
     if (minimal_mode() || ui_alert_shown()) return;
-    page = (Page)((page + 1) % PAGE_COUNT);
+    do page = (Page)((page + 1) % PAGE_COUNT);
+    while (!page_exists(page));
     pages_rebuild();
 }
 
 Page pages_shown(void) { return page; }
 
+bool pages_take_touch(void) { return page == PAGE_PRINT || page == PAGE_CAMERA; }
+bool pages_hold_face(void) { return pages_take_touch() && printer_busy(); }
+
+// A sideways swipe swaps the print and the camera.
+static void swipe_tick(void) {
+    static Swipe swipe;
+    lv_indev_t* indev = lv_indev_get_next(nullptr);
+    if (!indev || !pages_take_touch()) {
+        swipe = Swipe{};
+        return;
+    }
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+    const bool down = lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED;
+    if (!swipe_step(&swipe, down, p.x, p.y, display_geometry().width) || popup_takes_taps() || ota_ui_visible()) return;
+    const Page other = page == PAGE_PRINT ? PAGE_CAMERA : PAGE_PRINT;
+    if (!page_exists(other)) return;
+    page = other;
+    pages_rebuild();
+}
+
 void pages_tick(void) {
+    swipe_tick();
+    printer_tick(page == PAGE_CAMERA && sheet);
     if (page == PAGE_METERS) return;
-    if (minimal_mode()) { pages_home(); return; }
+    if (minimal_mode() || !page_exists(page)) { pages_home(); return; }
     if (!sheet) build();
     // Clawd's actors raise themselves on this screen; the sheet stays over them.
     lv_obj_t* scr = lv_screen_active();
     if (lv_obj_get_index(sheet) != (int32_t)lv_obj_get_child_count(scr) - 1) lv_obj_move_foreground(sheet);
     if (page == PAGE_CLOCK) clock_update();
-    else board_update();
+    else if (page == PAGE_BOARD) board_update();
+    else printer_update();
 }

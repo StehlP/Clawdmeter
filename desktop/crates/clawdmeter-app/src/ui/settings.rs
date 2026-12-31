@@ -21,6 +21,7 @@ use clawdmeter_core::config::{
     DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, ScreensaverAfter, TimeOfDay, LIVELINESS_MAX,
 };
 use clawdmeter_core::platform::{Appearance, AppearanceWatch};
+use clawdmeter_core::printer::PrinterConfig;
 use clawdmeter_core::themes::{FollowTheme, FOLLOWING, PRESETS};
 use clawdmeter_core::{Paths, Settings};
 use clawdmeter_flash::device::{self, FirmwareInfo};
@@ -137,6 +138,12 @@ pub struct SettingsView {
     time_draft: String,
     /// Which one is focused, as of the last render.
     time_focused: Option<TimeField>,
+    /// The 3D printer's address and access code as typed, until Connect
+    /// saves them: focus, text, and which had focus at the last render. The
+    /// code is never drawn.
+    printer_focus: [FocusHandle; 2],
+    printer_draft: [String; 2],
+    printer_focused: Option<usize>,
     /// The Device page's button whose editor is open under its keycap.
     button_open: Option<Button>,
     /// Which of its presses the editor sets.
@@ -226,6 +233,9 @@ impl SettingsView {
             time_focus: std::array::from_fn(|_| cx.focus_handle()),
             time_draft: String::new(),
             time_focused: None,
+            printer_focus: std::array::from_fn(|_| cx.focus_handle()),
+            printer_draft: Default::default(),
+            printer_focused: None,
             button_open: None,
             button_gesture: Gesture::Press,
             scene_menu: false,
@@ -254,6 +264,7 @@ impl SettingsView {
         self.stop_recording();
         self.button_open = None;
         self.scene_menu = false;
+        self.printer_draft = Default::default();
         self.visible = matches!(page, Page::Device | Page::Accounts | Page::Hooks | Page::Settings);
         if !self.visible {
             self.sync_appearance();
@@ -1011,6 +1022,7 @@ impl SettingsView {
             pane = pane.child(buttons);
         }
         pane = pane.child(self.colors_field(t, cx));
+        pane = pane.child(self.printer_field(t, cx));
         let (me1, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
         let (alert, reset) = (self.settings.alert_chime, self.settings.reset_chime);
         pane = pane
@@ -1491,6 +1503,158 @@ impl SettingsView {
         if let Some(rgb) = parse_rgb(&self.hex_draft) {
             if rgb != self.settings.custom_colors.unwrap_or_default().get(tok) {
                 self.save(|s, _| s.custom_colors.get_or_insert_default().set(tok, rgb));
+            }
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// The 3D printer the device shows: its address and access code to type,
+    /// or how it's doing once they are saved.
+    fn printer_field(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let me = cx.entity().downgrade();
+        let row = div().w_full().flex().flex_wrap().items_center().gap(px(10.));
+        let body = match &self.settings.printer {
+            Some(p) => {
+                let snap = self.snap.as_ref();
+                let status = snap.and_then(|s| s.printer.clone()).unwrap_or_default();
+                let tone = if status.connected { Tone::Ok } else { Tone::Warn };
+                let text = if status.text.is_empty() { "Connecting…".to_owned() } else { status.text };
+                let old = snap.and_then(|s| s.device_printer) == Some(false);
+                row.child(pill(t, text, tone))
+                    .child(div().font_family(FONT_MONO).text_size(px(13.)).text_color(t.dim).child(p.ip.to_string()))
+                    .child(button(t, "printer-remove", "Remove", ButtonKind::Small, true, move |_, _, cx| {
+                        let _ = me.update(cx, |v, cx| {
+                            v.save(|s, _| s.printer = None);
+                            cx.notify();
+                        });
+                    }))
+                    .when(old, |d| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .text_size(px(12.5))
+                                .text_color(t.warn)
+                                .child("Update the board's firmware to see it there."),
+                        )
+                    })
+            }
+            None => row.child(self.printer_input(t, 0, cx)).child(self.printer_input(t, 1, cx)).child(button(
+                t,
+                "printer-connect",
+                "Connect",
+                ButtonKind::Small,
+                self.typed_printer().is_some(),
+                {
+                    move |_, window, cx| {
+                        window.blur();
+                        let _ = me.update(cx, |v, cx| {
+                            v.save_printer();
+                            cx.notify();
+                        });
+                    }
+                },
+            )),
+        };
+        field_stacked(
+            t,
+            "3D printer",
+            "A Bambu Lab printer's progress and camera on the device. A button set to Next screen goes there; swipe \
+             to change between the two. The printer's network page has its address and access code, which stay on \
+             this computer.",
+            body,
+        )
+    }
+
+    fn typed_printer(&self) -> Option<PrinterConfig> {
+        PrinterConfig::parse(&self.printer_draft[0], &self.printer_draft[1])
+    }
+
+    fn save_printer(&mut self) {
+        if let Some(p) = self.typed_printer() {
+            self.save(|s, _| s.printer = Some(p));
+            self.printer_draft = Default::default();
+        }
+    }
+
+    /// The address (0) or the access code (1), shown as dots.
+    fn printer_input(&self, t: &Theme, which: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let focused = self.printer_focused == Some(which);
+        let draft = &self.printer_draft[which];
+        let (id, hint) = [("printer-ip", "IP address"), ("printer-code", "Access code")][which];
+        let empty = draft.is_empty() && !focused;
+        let text = match (empty, which) {
+            (true, _) => hint.to_owned(),
+            (false, 0) => draft.clone(),
+            (false, _) => "•".repeat(draft.chars().count()),
+        };
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .track_focus(&self.printer_focus[which])
+            .flex()
+            .items_center()
+            .w(px(150.))
+            .h(px(28.))
+            .px(px(8.))
+            .rounded(px(R_ITEM))
+            .bg(t.surface)
+            .border_1()
+            .border_color(if focused { t.focus } else { t.line })
+            .cursor_text()
+            .overflow_hidden()
+            .text_size(px(13.))
+            .text_color(if empty { t.mute } else { t.text })
+            .when(!empty, |d| d.font_family(FONT_MONO))
+            .child(text)
+            .when(focused, |d| d.child(div().w(px(1.)).h(px(15.)).bg(t.text)))
+            .on_click(cx.listener(move |v, _, window, cx| {
+                window.focus(&v.printer_focus[which]);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |v, ev: &KeyDownEvent, window, cx| v.printer_key(which, ev, window, cx)))
+    }
+
+    fn printer_key(&mut self, which: usize, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        const LONGEST: [usize; 2] = [15, 32];
+        let k = &ev.keystroke;
+        let shortcut = k.modifiers.control || k.modifiers.platform || k.modifiers.alt;
+        // AltGr reads as Ctrl+Alt and still types.
+        let typed = if k.modifiers.secondary() && k.key == "v" {
+            cx.read_from_clipboard().and_then(|c| c.text()).map(|t| {
+                self.printer_draft[which].clear();
+                t.trim().to_owned()
+            })
+        } else {
+            match k.key.as_str() {
+                "backspace" => {
+                    self.printer_draft[which].pop();
+                    None
+                }
+                "tab" => {
+                    window.focus(&self.printer_focus[1 - which]);
+                    None
+                }
+                "enter" => {
+                    self.save_printer();
+                    window.blur();
+                    None
+                }
+                "escape" => {
+                    self.printer_draft[which].clear();
+                    window.blur();
+                    None
+                }
+                _ if shortcut => None,
+                key => Some(k.key_char.clone().unwrap_or_else(|| key.to_owned())).filter(|c| c.chars().count() == 1),
+            }
+        };
+        for c in typed.iter().flat_map(|t| t.chars()) {
+            // A French keyboard's keypad types a comma for the address's dot.
+            let c = if which == 0 && c == ',' { '.' } else { c };
+            let fits = if which == 0 { c.is_ascii_digit() || c == '.' } else { c.is_ascii_alphanumeric() };
+            if fits && self.printer_draft[which].len() < LONGEST[which] {
+                self.printer_draft[which].push(c);
             }
         }
         cx.stop_propagation();
@@ -2831,6 +2995,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport = window.viewport_size();
         self.hex_focused = self.hex_focus.is_focused(window);
+        self.printer_focused = self.printer_focus.iter().position(|f| f.is_focused(window));
         self.time_focused = TimeField::ALL.into_iter().find(|f| self.time_focus[f.index()].is_focused(window));
         // The recorder stops when it loses focus (e.g. the hex field takes it).
         let record_focused = self.record_focus.is_focused(window);
@@ -3347,6 +3512,26 @@ mod tests {
         cx.run_until_parked();
     }
 
+    #[gpui::test]
+    fn the_printer_is_saved_once_both_parts_are_typed(cx: &mut TestAppContext) {
+        let paths = home("printer");
+        let p = paths.clone();
+        let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
+        cx.simulate_resize(gpui::size(px(900.), px(4000.)));
+        let saved = || Settings::load(&paths).unwrap().printer;
+        click(cx, "printer-ip");
+        cx.simulate_input("192,168.1.x50");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(saved(), None, "an address alone isn't a printer");
+        click(cx, "printer-code");
+        cx.simulate_input("ab-12");
+        view.read_with(cx, |v, _| assert_eq!(v.printer_draft, ["192.168.1.50", "ab12"]));
+        cx.simulate_keystrokes("enter");
+        assert_eq!(saved(), PrinterConfig::parse("192.168.1.50", "ab12"));
+        view.read_with(cx, |v, _| assert_eq!(v.printer_draft, ["", ""], "the code isn't kept around"));
+        view.read_with(cx, |v, _| assert_eq!(v.settings.printer, saved()));
+    }
+
     // "Next account" needs another account to show: it's offered with two
     // or more (a Codex home counts), or while it's what the button does.
     #[gpui::test]
@@ -3382,7 +3567,7 @@ mod tests {
         // Big enough for the whole Device page, Custom's editor included. On
         // its own (no app column around it) the page doesn't wrap the theme
         // cards, so it's wider than the app's.
-        cx.simulate_resize(gpui::size(px(2400.), px(1600.)));
+        cx.simulate_resize(gpui::size(px(2400.), px(2000.)));
         click(cx, "reset-chime");
         let text = std::fs::read_to_string(&paths.config_file).unwrap();
         assert!(text.starts_with("# mine\n"), "comments kept: {text}");
