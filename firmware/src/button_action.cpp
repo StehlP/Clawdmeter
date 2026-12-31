@@ -68,6 +68,9 @@ ButtonBinding button_action_decode(int32_t v) {
         case BTN_ACT_SOUND_VOLUME: b.kind = BTN_KIND_SOUND_VOLUME; return b;
         case BTN_ACT_SCREEN_OFF:   b.kind = BTN_KIND_SCREEN_OFF; return b;
         case BTN_ACT_POWER_OFF:    b.kind = BTN_KIND_POWER_OFF; return b;
+        case BTN_ACT_NEXT_SCREEN:  b.kind = BTN_KIND_NEXT_SCREEN; return b;
+        case BTN_ACT_CLAWD_COLOR:  b.kind = BTN_KIND_CLAWD_COLOR; return b;
+        case BTN_ACT_RUN_SCRIPT:   b.kind = BTN_KIND_RUN_SCRIPT; return b;
         default: break;
     }
     if ((v & ~0xFF) == BTN_ACT_SCENE_FLAG) {   // before the key flag: it has that bit too

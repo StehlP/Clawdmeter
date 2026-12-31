@@ -999,7 +999,9 @@ impl Engine {
         // With the title clock off, the reset lines still need the time to
         // say when a reset falls: `lt`, in this computer's hour format.
         let reset_times = self.settings.reset_time != ResetTime::Countdown;
-        let reset_fields = (clock.is_none() && reset_times)
+        // So does the board's own clock screen.
+        let clock_screen = self.settings.buttons.any(crate::buttons::ButtonAction::NextScreen);
+        let reset_fields = (clock.is_none() && (reset_times || clock_screen))
             .then(|| clock_fields(ClockMode::Auto, utc(now), host.utc_offset_secs, host.prefers_12h))
             .flatten();
         let tf = clock.as_ref().or(reset_fields.as_ref()).map_or(0, |cf| cf.hour_format);
@@ -2043,6 +2045,14 @@ mod tests {
         assert!(write(&mut e, T0 + 3).is_none());
         e.on_connected();
         assert_eq!(write(&mut e, T0 + 4).unwrap().payload.rt, Some(2), "resent on a reconnect");
+    }
+
+    #[test]
+    fn a_button_for_the_next_screen_sends_the_time() {
+        let mut e = Engine::new(settings("button_primary_double = next-screen\n"));
+        e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
+        let p = write(&mut e, T0).unwrap().payload;
+        assert_eq!((p.t, p.lt, p.tf, p.so), (None, Some(T0), Some(24), None), "for its clock; the title stays");
     }
 
     #[test]

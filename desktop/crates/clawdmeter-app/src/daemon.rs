@@ -28,6 +28,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::claude_app::{ClaudeAppEvent, ClaudeAppWatch};
+use crate::scripts::{ScriptError, Scripts};
 
 /// Loop tick: events reach the device within about this long.
 const TICK: Duration = Duration::from_millis(500);
@@ -360,6 +361,8 @@ pub struct Status {
     pub firmware_update: Option<FirmwareUpdate>,
     /// The [`FirmwareRequest::id`] it belongs to.
     pub firmware_update_id: u64,
+    /// The presses whose script failed.
+    pub script_errors: Vec<ScriptError>,
 }
 
 /// Handle held by the UI.
@@ -515,6 +518,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     engine.set_claude_found(claude.is_some());
     note_missing_folders(&paths, &mut engine);
 
+    let mut scripts = Scripts::new(&paths);
     let mut link: Option<DeviceLink> = None;
     let mut device_events: Option<DeviceEvents> = None;
     let mut connecting: Option<JoinHandle<ConnectResult>> = None;
@@ -645,6 +649,8 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             log::info!("attention alert expired");
         }
 
+        scripts.poll();
+
         // ---- slow clock ----
         if let Some(rx) = device_events.as_mut() {
             while let Ok(ev) = rx.try_recv() {
@@ -658,6 +664,11 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                         engine.on_device_dismissed();
                     }
                     DeviceEvent::NextAccount => next_device_account(&paths, &mut engine, &mut claude, now),
+                    DeviceEvent::Run(press) => {
+                        // A file chosen a moment ago is the one to run.
+                        reload_settings(&paths, &mut engine, &mut claude);
+                        scripts.run(press, engine.settings());
+                    }
                     DeviceEvent::Muted(muted) => {
                         log::info!("sounds {} on the device", if muted { "off" } else { "on" });
                         engine.on_device_muted(muted);
@@ -925,6 +936,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             device: device.clone(),
             firmware_update: firmware_update.clone(),
             firmware_update_id,
+            script_errors: scripts.errors(),
         });
     }
 }

@@ -623,8 +623,22 @@ firmware that knows them; older firmware keeps to the press.
   board names it for a moment); **Screen off** turns the screen off until you
   touch it or press a button; **Power off**, for a long press of PWR, switches
   the board off after a countdown; **Nothing** leaves the button to wake the
-  screen. Next account needs firmware with it: older firmware ignores it and
-  the button keeps what it did before.
+  screen. **Next screen** steps from the meters to a large clock with the
+  date, then to the board's battery, Bluetooth and version, and back; the
+  screen you leave it on stays until an alert, which returns to the meters.
+  **Clawd's color** gives him the next of six colors: your theme's own, pink,
+  violet, blue, green, yellow. It stays after a restart, until you give him
+  another color in the app. Older firmware ignores an action it doesn't know
+  and the button keeps what it did before.
+- **Script**: a file this computer runs when you press: on Windows a `.ps1`,
+  `.bat`, `.cmd`, `.exe` or `.py` (with Python installed) or a shortcut, on
+  macOS and Linux a script or a program. Each press has its own, kept where
+  you put it; edit it whenever you like, there is nothing to send to the
+  board. It runs without a window of its own, in its folder and with your own
+  rights, and isn't started again while it still runs. The app must be running
+  and the board connected. The board only says which press it was: it never
+  sends a path. If a script fails, its editor says so, and what it printed is
+  in `script-<n>.log` in the app's data folder.
 - **Shortcut**: a keyboard shortcut of your own. Click the shortcut field
   (or Record) and press the keys, such as Ctrl+Shift+M or Cmd+Shift+M for
   Teams mute, Alt+A for Zoom, or Win+Alt+K for the Windows 11 microphone.

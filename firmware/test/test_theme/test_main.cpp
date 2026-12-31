@@ -70,6 +70,33 @@ static void test_new_clawd_recolours_only_his_body(void) {
     TEST_ASSERT_EQUAL_HEX16(0xFFFF, theme_clawd_art(CLAWD_ART_BODY, 0xffffff));
 }
 
+// A button's colour lies over the palette's, and only over Clawd's.
+static void test_clawd_pick(void) {
+    theme_palette_set(THEME_DEFAULTS);
+    theme_clawd_pick_set(0);
+    TEST_ASSERT_EQUAL_HEX32(THEME_DEFAULTS[TH_CLAWD], theme_hex(TH_CLAWD));
+    uint32_t last = theme_hex(TH_CLAWD);
+    for (int i = 1; i < THEME_CLAWD_PICKS; i++) {
+        theme_clawd_pick_set(i);
+        TEST_ASSERT_TRUE(theme_hex(TH_CLAWD) != last);
+        last = theme_hex(TH_CLAWD);
+        TEST_ASSERT_EQUAL_HEX32(THEME_DEFAULTS[TH_ACCENT], theme_hex(TH_ACCENT));
+    }
+    // Another palette with the same Clawd keeps the pick; another Clawd ends it.
+    uint32_t p[TH_COUNT];
+    memcpy(p, THEME_DEFAULTS, sizeof(p));
+    p[TH_BG] = 0x101010;
+    TEST_ASSERT_TRUE(theme_palette_set(p));
+    TEST_ASSERT_EQUAL_HEX32(last, theme_hex(TH_CLAWD));
+    p[TH_CLAWD] = 0x647d99;
+    TEST_ASSERT_TRUE(theme_palette_set(p));
+    TEST_ASSERT_EQUAL_INT(0, theme_clawd_pick());
+    TEST_ASSERT_EQUAL_HEX32(0x647d99, theme_hex(TH_CLAWD));
+    theme_clawd_pick_set(THEME_CLAWD_PICKS);   // from a newer firmware
+    TEST_ASSERT_EQUAL_INT(0, theme_clawd_pick());
+    theme_palette_set(THEME_DEFAULTS);
+}
+
 static void test_rgb565(void) {
     TEST_ASSERT_EQUAL_HEX16(0xF800, theme_rgb565(0xff0000));
     TEST_ASSERT_EQUAL_HEX16(0x07E0, theme_rgb565(0x00ff00));
@@ -118,6 +145,7 @@ int main(void) {
     RUN_TEST(test_default_clawd_keeps_the_official_colours);
     RUN_TEST(test_sprites_follow_the_palette);
     RUN_TEST(test_new_clawd_recolours_only_his_body);
+    RUN_TEST(test_clawd_pick);
     RUN_TEST(test_rgb565);
     RUN_TEST(test_mono_panel_prints_the_default_palette);
     RUN_TEST(test_fable_colour);

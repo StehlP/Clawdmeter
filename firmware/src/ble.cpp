@@ -806,6 +806,15 @@ void ble_send_next_account(void) {
     }
 }
 
+bool ble_send_run(int press) {
+    if (state != BLE_STATE_CONNECTED || !tx_char) return false;
+    char msg[16];
+    snprintf(msg, sizeof(msg), "{\"run\":%d}", press);
+    tx_char->setValue(msg);
+    tx_send_event();
+    return true;
+}
+
 void ble_send_mute(bool muted) {
     if (state == BLE_STATE_CONNECTED && tx_char) {
         tx_char->setValue(muted ? "{\"mute\":true}" : "{\"mute\":false}");

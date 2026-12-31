@@ -15,7 +15,7 @@
 #define BAR_SHOW_MS  3000UL
 #define NOTE_SHOW_MS 1500UL
 
-enum Kind { NONE, BRIGHTNESS, VOLUME, SOUNDS, POWER_OFF };
+enum Kind { NONE, BRIGHTNESS, VOLUME, NOTE, POWER_OFF };
 
 static Kind      kind = NONE;
 static lv_obj_t* box = nullptr;
@@ -100,7 +100,7 @@ static void build(Kind k) {
         lv_obj_align(note, LV_ALIGN_CENTER, 0, off + lv_font_get_line_height(L.pair_font[3]) / 2);
         return;
     }
-    if (k == SOUNDS) {
+    if (k == NOTE) {
         lv_obj_set_size(box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
         lv_obj_center(box);
         return;
@@ -129,10 +129,10 @@ static void show_bar(Kind k, int v) {
 void popup_brightness(void) { show_bar(BRIGHTNESS, brightness_get()); }
 void popup_volume(void) { show_bar(VOLUME, sounds_volume()); }
 
-void popup_sounds(void) {
+void popup_note(const char* text) {
     if (minimal_mode()) return;
-    if (kind != SOUNDS) build(SOUNDS);
-    lv_label_set_text(title, sounds_on() ? "Sounds on" : "Sounds off");
+    if (kind != NOTE) build(NOTE);
+    lv_label_set_text(title, text);
     touched_ms = lv_tick_get();
 }
 
@@ -155,5 +155,5 @@ void popup_tick(void) {
     if (kind == NONE || kind == POWER_OFF) return;
     // A finger resting on the bar keeps it up.
     if (slider && lv_obj_has_state(slider, LV_STATE_PRESSED)) touched_ms = lv_tick_get();
-    if (lv_tick_elaps(touched_ms) >= (kind == SOUNDS ? NOTE_SHOW_MS : BAR_SHOW_MS)) popup_hide();
+    if (lv_tick_elaps(touched_ms) >= (kind == NOTE ? NOTE_SHOW_MS : BAR_SHOW_MS)) popup_hide();
 }

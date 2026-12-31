@@ -150,6 +150,11 @@ void ble_send_nack(void) { printf("[sim] payload NACKed — check the scenario J
 void ble_request_refresh(void) {}
 void ble_send_dismiss(void) { printf("[sim] TX {\"dismiss\":true}\n"); }
 void ble_send_next_account(void) { printf("[sim] TX {\"next\":true}\n"); }
+bool ble_send_run(int press) {
+    if (ble_get_state() != BLE_STATE_CONNECTED) return false;
+    printf("[sim] TX {\"run\":%d}\n", press);
+    return true;
+}
 void ble_send_mute(bool muted) { printf("[sim] TX {\"mute\":%s}\n", muted ? "true" : "false"); }
 void ble_set_battery_level(int pct) { (void)pct; }
 

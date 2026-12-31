@@ -213,7 +213,7 @@ const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// Keep a child from opening a console window: the app is a GUI-subsystem
 /// process, so on Windows each `reg.exe` would otherwise get its own console.
-pub(crate) fn no_console(cmd: &mut Command) -> &mut Command {
+pub fn no_console(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

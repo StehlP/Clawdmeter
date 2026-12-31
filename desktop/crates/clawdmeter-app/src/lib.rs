@@ -21,6 +21,7 @@ pub mod ipc;
 pub mod keep_awake;
 pub mod logger;
 pub mod onboarding;
+pub mod scripts;
 pub mod tray;
 pub mod ui;
 

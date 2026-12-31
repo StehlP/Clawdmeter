@@ -1342,6 +1342,16 @@ static void update_view_state(void) {
 
 bool ui_meters_live(void) { return view_state == 2; }
 
+bool ui_alert_shown(void) { return alert_active; }
+
+bool ui_wall_clock(struct tm* out, int* fmt) {
+    if (reset_epoch <= 0) return false;
+    *fmt = last_data.clock_fmt;
+    const time_t now = (time_t)(reset_epoch + (lv_tick_get() - last_data_ms) / 1000);
+    gmtime_r(&now, out);   // already local time
+    return true;
+}
+
 void ui_tick_anim(void) {
     update_view_state();
     if (pair_hint == PAIR_HINT_CLEARED && lv_tick_get() - pair_hint_since >= PAIR_CLEARED_SHOW_MS)

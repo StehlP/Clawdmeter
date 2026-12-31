@@ -50,10 +50,21 @@ void theme_format_hex(const uint32_t in[TH_COUNT], char out[THEME_HEX_LEN + 1]) 
     out[THEME_HEX_LEN] = '\0';
 }
 
-uint32_t theme_hex(ThemeColor c) { return c < TH_COUNT ? palette[c] : 0; }
+// Pink, violet, blue, green, yellow; 0 is the palette's own.
+static const uint32_t CLAWD_PICKS[THEME_CLAWD_PICKS] = { 0, 0xe87aa8, 0x9b7be0, 0x5b9be8, 0x6fbf73, 0xe8c44a };
+static int clawd_pick = 0;
+
+int  theme_clawd_pick(void) { return clawd_pick; }
+void theme_clawd_pick_set(int pick) { clawd_pick = pick > 0 && pick < THEME_CLAWD_PICKS ? pick : 0; }
+
+uint32_t theme_hex(ThemeColor c) {
+    if (c == TH_CLAWD && clawd_pick) return CLAWD_PICKS[clawd_pick];
+    return c < TH_COUNT ? palette[c] : 0;
+}
 
 bool theme_palette_set(const uint32_t p[TH_COUNT]) {
     if (memcmp(palette, p, sizeof(palette)) == 0) return false;
+    if (palette[TH_CLAWD] != p[TH_CLAWD]) clawd_pick = 0;
     memcpy(palette, p, sizeof(palette));
     return true;
 }

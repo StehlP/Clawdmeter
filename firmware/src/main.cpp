@@ -26,6 +26,7 @@
 #include "clawd_prefs.h"
 #include "perf.h"
 #include "pair_hold.h"
+#include "pages.h"
 #include "popup.h"
 #include "button_press.h"
 #include "sounds.h"
@@ -345,6 +346,7 @@ static void check_serial_cmd() {
 // settings are untouched.
 static void relayout(void) {
     popup_hide();
+    pages_rebuild();        // on the screen that's cleaned next
     ui_relayout();          // meters, corner mascot, performer
     director_relayout();    // face, and every beat back to rest
     ota_ui_relayout();      // the update overlay, if built
@@ -506,8 +508,8 @@ static void touch_pair_tick(void) {
     if (!board_pairs_by_touch(board_caps())) return;
     // Taps on the hint don't make Clawd peek (the face would cover it).
     director_set_pairing_touch(ui_pair_hint_visible());
-    const bool enabled = ui_pair_hint_visible() && director_room() == ROOM_METERS && !idle_is_asleep() &&
-                         !ota_ui_visible() && !popup_takes_taps();   // they cover the hint
+    const bool enabled = ui_pair_hint_visible() && director_room() == ROOM_METERS && pages_shown() == PAGE_METERS &&
+                         !idle_is_asleep() && !ota_ui_visible() && !popup_takes_taps();   // they cover the hint
     switch (pair_hold_step(&touch_hold, enabled, touch_down, millis())) {
     case PAIR_HOLD_HOLDING:
         device_console().println("Pair: touch hold, keep holding to clear the pairing");
@@ -542,7 +544,7 @@ static void kb_send(uint8_t extra_mods, uint8_t extra_key) {
     ble_keyboard_report(report);
 }
 
-static void button_run_press(ButtonSlot slot, ButtonRun* r, int32_t action, bool can_hold) {
+static void button_run_press(ButtonSlot slot, ButtonGesture gesture, ButtonRun* r, int32_t action, bool can_hold) {
     const ButtonBinding b = button_action_decode(action);
     switch (b.kind) {
     case BTN_KIND_KEY:
@@ -573,7 +575,7 @@ static void button_run_press(ButtonSlot slot, ButtonRun* r, int32_t action, bool
         break;
     case BTN_KIND_SOUNDS:
         sounds_set_on(!sounds_on());
-        popup_sounds();
+        popup_note(sounds_on() ? "Sounds on" : "Sounds off");
         ble_send_mute(!sounds_on());   // the computer's chime follows
         if (sounds_on()) sounds_preview();
         break;
@@ -587,7 +589,19 @@ static void button_run_press(ButtonSlot slot, ButtonRun* r, int32_t action, bool
         break;
     }
     case BTN_KIND_SCENE:
+        pages_home();
         director_play(b.scene);
+        break;
+    case BTN_KIND_NEXT_SCREEN:
+        popup_hide();
+        pages_next();
+        break;
+    case BTN_KIND_CLAWD_COLOR:
+        clawd_color_next();
+        break;
+    case BTN_KIND_RUN_SCRIPT:
+        // Only which press it was: the app knows the file.
+        popup_note(ble_send_run(gesture * BTN_SLOT_COUNT + slot) ? "Script sent" : "Not connected");
         break;
     case BTN_KIND_SCREEN_OFF:
         device_console().println("Button: panel dark until a touch");
@@ -655,14 +669,14 @@ static void press_run(ButtonSlot slot, ButtonRun* run, const PressSetup& setup, 
     const uint32_t now = millis();
     switch (button_press_step(b, setup, in, now)) {
     case PRESS_ONE:
-        button_run_press(slot, run, button_action_get(slot, BTN_PRESS), false);
+        button_run_press(slot, BTN_PRESS, run, button_action_get(slot, BTN_PRESS), false);
         break;
     case PRESS_TWO:
-        button_run_press(slot, run, button_action_get(slot, BTN_DOUBLE), false);
+        button_run_press(slot, BTN_DOUBLE, run, button_action_get(slot, BTN_DOUBLE), false);
         break;
     case PRESS_HELD:
         // PWR only taps: not every release of it is seen.
-        button_run_press(slot, run, button_action_get(slot, BTN_HOLD), slot != BTN_SLOT_PWR);
+        button_run_press(slot, BTN_HOLD, run, button_action_get(slot, BTN_HOLD), slot != BTN_SLOT_PWR);
         break;
     case PRESS_COUNTING:
         device_console().println("Button: held, turning off in 3 s");
@@ -716,7 +730,7 @@ static void gpio_button_tick(InputButton input, ButtonSlot slot, GpioButton* g, 
                 g->held = false;
                 g->down_ms = millis();
                 g->plain = !setup.two && !setup.hold && !setup.counts_down;
-                if (g->plain) button_run_press(slot, &g->run, button_action_get(slot, BTN_PRESS), true);
+                if (g->plain) button_run_press(slot, BTN_PRESS, &g->run, button_action_get(slot, BTN_PRESS), true);
                 if (!dismisses) director_button(false);
             }
         } else if (g->swallowed) {
@@ -758,6 +772,7 @@ static void pwr_button_tick(void) {
 void loop() {
     idle_tick();
     ota_ui_tick();   // before drawing: back over anything raised since (the screensaver face)
+    pages_tick();    // and the clock or board screen, over the meters
     lv_timer_handler();
     ui_tick_anim();
     ble_tick();
@@ -810,7 +825,7 @@ void loop() {
                     ButtonRun pwr_run = {};
                     const int32_t action = board_caps().has_pwr_button ? button_action_get(BTN_SLOT_PWR, BTN_PRESS)
                                                                        : (int32_t)BTN_ACT_BRIGHTNESS;
-                    button_run_press(BTN_SLOT_PWR, &pwr_run, action, false);
+                    button_run_press(BTN_SLOT_PWR, BTN_PRESS, &pwr_run, action, false);
                 }
             }
         }
@@ -904,6 +919,7 @@ void loop() {
                 device_console().println("attention — mascot");
                 idle_note_activity();
                 if (!power_off_counting()) popup_hide();   // the message, not a bar over it
+                pages_home();
                 director_alert(usage.alert_msg);
             }
             if (usage.alert_clear) director_alert_clear();

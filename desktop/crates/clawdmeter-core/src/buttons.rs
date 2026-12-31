@@ -58,6 +58,21 @@ impl Gesture {
     }
 }
 
+/// How many presses there are: three gestures of three buttons.
+pub const PRESSES: usize = 9;
+
+/// The number the board sends for a press (`{"run":n}`): each button's press,
+/// then their double presses, then their holds.
+pub fn press_number(b: Button, g: Gesture) -> usize {
+    g as usize * Button::ALL.len() + b as usize
+}
+
+/// The press [`press_number`] numbers.
+pub fn press_from_number(n: usize) -> Option<(Button, Gesture)> {
+    let of = Button::ALL.len();
+    Some((Button::ALL[n % of], *Gesture::ALL.get(n / of)?))
+}
+
 /// What every button does, by button and gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ButtonActions([[ButtonAction; 3]; 3]);
@@ -77,6 +92,11 @@ impl ButtonActions {
     /// Change what `b` does on `g`.
     pub fn set(&mut self, b: Button, g: Gesture, a: ButtonAction) {
         self.0[b as usize][g as usize] = a;
+    }
+
+    /// Some press does `a`.
+    pub fn any(&self, a: ButtonAction) -> bool {
+        self.0.iter().flatten().any(|x| *x == a)
     }
 
     /// `k1`, `k2` and `k3`.
@@ -591,6 +611,13 @@ pub enum ButtonAction {
     /// Switch the board off after a countdown: a hold's only, on a board
     /// that can.
     PowerOff,
+    /// The board's next screen: the meters, a large clock, its own state.
+    NextScreen,
+    /// Clawd's next colour on the board.
+    ClawdColor,
+    /// Run the file chosen for this press on this computer (the board sends
+    /// `{"run":n}`; `Settings::script`).
+    Script,
     /// Clawd plays one of his scenes on the board.
     Scene(Scene),
     /// A media key.
@@ -643,6 +670,9 @@ impl ButtonAction {
             "sound-volume" => ButtonAction::SoundVolume,
             "screen-off" => ButtonAction::ScreenOff,
             "power-off" => ButtonAction::PowerOff,
+            "next-screen" => ButtonAction::NextScreen,
+            "clawd-color" => ButtonAction::ClawdColor,
+            "script" => ButtonAction::Script,
             _ => ButtonAction::Media(MediaKey::parse(v)?),
         })
     }
@@ -662,6 +692,9 @@ impl ButtonAction {
             ButtonAction::SoundVolume => "sound-volume".into(),
             ButtonAction::ScreenOff => "screen-off".into(),
             ButtonAction::PowerOff => "power-off".into(),
+            ButtonAction::NextScreen => "next-screen".into(),
+            ButtonAction::ClawdColor => "clawd-color".into(),
+            ButtonAction::Script => "script".into(),
             ButtonAction::Scene(s) => format!("clawd {}", s.as_str()),
             ButtonAction::Media(m) => m.as_str().into(),
             ButtonAction::Chord(c) => {
@@ -692,6 +725,9 @@ impl ButtonAction {
             ButtonAction::SoundVolume => "Sound volume".into(),
             ButtonAction::ScreenOff => "Screen off".into(),
             ButtonAction::PowerOff => "Power off".into(),
+            ButtonAction::NextScreen => "Next screen".into(),
+            ButtonAction::ClawdColor => "Clawd's color".into(),
+            ButtonAction::Script => "Run a script".into(),
             ButtonAction::Scene(s) => format!("Clawd: {}", s.label()),
             ButtonAction::Media(m) => m.label().into(),
             ButtonAction::Chord(c) => c.label(style),
@@ -699,7 +735,7 @@ impl ButtonAction {
     }
 
     /// The payload's `k1` / `k2` / `k3` value (`firmware/src/button_action.h`):
-    /// a preset 0–11; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
+    /// a preset 0–14; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
     /// a media key `0x20000 | usage`; a scene `0x30000 | number`.
     pub fn code(self) -> u32 {
         match self {
@@ -715,6 +751,9 @@ impl ButtonAction {
             ButtonAction::SoundVolume => 9,
             ButtonAction::ScreenOff => 10,
             ButtonAction::PowerOff => 11,
+            ButtonAction::NextScreen => 12,
+            ButtonAction::ClawdColor => 13,
+            ButtonAction::Script => 14,
             ButtonAction::Scene(s) => SCENE_FLAG | u32::from(s.0),
             ButtonAction::Media(m) => CONSUMER_FLAG | u32::from(m.usage()),
             ButtonAction::Chord(c) => {
@@ -747,8 +786,15 @@ mod tests {
             ButtonAction::SoundVolume,
             ButtonAction::ScreenOff,
             ButtonAction::PowerOff,
+            ButtonAction::NextScreen,
+            ButtonAction::ClawdColor,
+            ButtonAction::Script,
         ];
-        assert_eq!(presets.map(ButtonAction::code), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "never renumbered");
+        assert_eq!(
+            presets.map(ButtonAction::code),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            "never renumbered"
+        );
         // The values test_button_action and test_payload decode.
         assert_eq!(chord(MOD_CTRL | MOD_SHIFT, 0x10, false).code(), 0x10310, "Ctrl+Shift+M");
         assert_eq!(chord(MOD_CTRL, 0x2C, true).code(), 0x1112C, "Ctrl+Space, held");
@@ -785,6 +831,9 @@ mod tests {
             ButtonAction::SoundVolume,
             ButtonAction::ScreenOff,
             ButtonAction::PowerOff,
+            ButtonAction::NextScreen,
+            ButtonAction::ClawdColor,
+            ButtonAction::Script,
             chord(MOD_CTRL | MOD_SHIFT, 0x10, false),
             chord(MOD_CTRL, 0x2C, true),
             chord(MOD_GUI | MOD_ALT, 0x0E, false),
@@ -815,6 +864,19 @@ mod tests {
         b.set(Button::Primary, Gesture::Hold, ButtonAction::Media(MediaKey::PlayPause));
         // What test_payload reads.
         assert_eq!(b.gesture_codes(), "10310000000000a200cd000000000b");
+    }
+
+    #[test]
+    fn presses_are_numbered_as_the_board_sends_them() {
+        assert_eq!(press_from_number(0), Some((Button::Primary, Gesture::Press)));
+        assert_eq!(press_from_number(5), Some((Button::Pwr, Gesture::Double)));
+        assert_eq!(press_from_number(PRESSES), None);
+        for n in 0..PRESSES {
+            let (b, g) = press_from_number(n).unwrap();
+            assert_eq!(press_number(b, g), n);
+        }
+        let main = include_str!("../../../../firmware/src/main.cpp");
+        assert!(main.contains("ble_send_run(gesture * BTN_SLOT_COUNT + slot)"));
     }
 
     #[test]

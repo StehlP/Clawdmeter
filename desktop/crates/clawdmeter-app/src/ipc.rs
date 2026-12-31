@@ -258,6 +258,9 @@ pub struct StatusSnapshot {
     /// A firmware update over Bluetooth, running or just finished.
     #[serde(default)]
     pub firmware_update: Option<UpdateSnapshot>,
+    /// The presses whose script didn't run or ended with an error.
+    #[serde(default)]
+    pub script_errors: Vec<crate::scripts::ScriptError>,
 }
 
 impl StatusSnapshot {
@@ -330,6 +333,7 @@ impl StatusSnapshot {
             device_ota: s.device.as_ref().map(clawdmeter_ble::DeviceInfo::can_update),
             device_ota_slot: s.device.as_ref().map(|d| d.ota_slot),
             firmware_update: s.firmware_update.as_ref().map(|u| UpdateSnapshot::from_update(s.firmware_update_id, u)),
+            script_errors: s.script_errors.clone(),
         }
     }
 

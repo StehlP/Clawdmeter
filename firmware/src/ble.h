@@ -28,6 +28,7 @@ void ble_send_dismiss(void);   // TX {"dismiss":true}: the user ended the alert 
 void ble_ota_reply(const uint8_t* data, size_t len, uint16_t conn);
 void ble_send_next_account(void); // TX {"next":true}: a button asked for the next account
 void ble_send_mute(bool muted);   // TX {"mute":…}: the sounds were switched off or on here
+bool ble_send_run(int press);     // TX {"run":n}: run the file chosen for this press; false = not connected
 void ble_request_refresh(void);
 
 void ble_set_battery_level(int pct);

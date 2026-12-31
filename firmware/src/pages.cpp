@@ -1,0 +1,238 @@
+#include "pages.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <lvgl.h>
+
+#include "ble.h"
+#include "build_info.h"
+#include "display_geometry.h"
+#include "hal/board_caps.h"
+#include "hal/power_hal.h"
+#include "layout.h"
+#include "minimal_mode.h"
+#include "theme.h"
+#include "ui.h"
+
+LV_FONT_DECLARE(font_styrene_28);
+LV_FONT_DECLARE(font_styrene_24);
+LV_FONT_DECLARE(font_styrene_20);
+LV_FONT_DECLARE(font_styrene_16);
+LV_FONT_DECLARE(font_styrene_14);
+LV_FONT_DECLARE(font_styrene_12);
+static const lv_font_t* const FONTS[] = { &font_styrene_28, &font_styrene_24, &font_styrene_20,
+                                          &font_styrene_16, &font_styrene_14, &font_styrene_12 };
+
+static Page      page = PAGE_METERS;
+static lv_obj_t* sheet = nullptr;
+
+// The clock's digits are squares, three by five like Clawd's own pixels, so
+// they fill any panel without a font of that size. Bit 14 is the top left.
+static const uint16_t DIGITS[10] = { 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF };
+#define CLOCK_COLS 17   // four digits of 3, the colon, and a gap between each
+#define CLOCK_ROWS 5
+static lv_obj_t* digits = nullptr;
+static lv_obj_t* date = nullptr;
+static int       shown_min = -1;    // minutes into the day, -1 = no time yet
+static int       shown_day = -1;
+static int       shown_fmt = 0;
+
+enum Row { ROW_BATTERY, ROW_BLUETOOTH, ROW_NAME, ROW_BOARD, ROW_VERSION, ROW_COUNT };
+static const char* const ROW_TITLE[ROW_COUNT] = { "Battery", "Bluetooth", "Name", "Board", "Version" };
+static lv_obj_t* rows[ROW_COUNT] = {};
+static char      row_text[ROW_COUNT][48] = {};
+
+static int16_t usable_w(const DisplayGeometry& g) {
+    return (int16_t)(g.width * (board_caps().round_panel ? 70 : g.width < 200 ? 94 : 88) / 100);
+}
+
+static lv_obj_t* make_label(const lv_font_t* font, lv_color_t color, const char* text) {
+    lv_obj_t* l = lv_label_create(sheet);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, color, 0);
+    lv_label_set_text(l, text);
+    return l;
+}
+
+static void draw_digits(lv_event_t* e) {
+    lv_layer_t* layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(digits, &a);
+    const int cell = lv_area_get_width(&a) / CLOCK_COLS;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = THEME_TEXT;
+    d.bg_opa = LV_OPA_COVER;
+    const int h = shown_fmt == 12 ? (shown_min / 60 + 11) % 12 + 1 : shown_min / 60;
+    const bool one_digit = shown_min >= 0 && shown_fmt == 12 && h < 10;   // "9:05", centred without its first place
+    const int x0 = a.x1 - (one_digit ? 2 * cell : 0);
+    auto square = [&](int col, int row) {
+        const int32_t x = x0 + col * cell, y = a.y1 + row * cell;
+        const lv_area_t s = { x, y, x + cell - 1, y + cell - 1 };
+        lv_draw_rect(layer, &d, &s);
+    };
+    square(8, 1);
+    square(8, 3);
+    const int v[4] = { h / 10, h % 10, shown_min % 60 / 10, shown_min % 10 };
+    static const int COL[4] = { 0, 4, 10, 14 };
+    for (int i = 0; i < 4; i++) {
+        if (one_digit && i == 0) continue;
+        // No time yet: a dash in each place.
+        const uint16_t bits = shown_min < 0 ? 0x01C0 : DIGITS[v[i]];
+        for (int b = 0; b < 15; b++)
+            if (bits & (0x4000 >> b)) square(COL[i] + b % 3, b / 3);
+    }
+}
+
+static void write_date(const struct tm* t) {
+    static const char* const DAYS[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    static const char* const MONTHS[] = { "January", "February", "March", "April", "May", "June", "July", "August",
+                                          "September", "October", "November", "December" };
+    const DisplayGeometry g = display_geometry();
+    char text[48] = "Waiting for the time";
+    const lv_font_t* font = FONTS[0];
+    // The whole words in the largest size that fits; the last one shortens them.
+    for (const lv_font_t* f : FONTS) {
+        const bool cut = f == FONTS[sizeof(FONTS) / sizeof(FONTS[0]) - 1];
+        if (t) snprintf(text, sizeof(text), cut ? "%.3s %d %.3s%s" : "%s %d %s%s", DAYS[t->tm_wday], t->tm_mday,
+                        MONTHS[t->tm_mon], shown_fmt != 12 ? "" : t->tm_hour < 12 ? ", AM" : ", PM");
+        font = f;
+        if (layout_text_width(f, text) <= usable_w(g)) break;
+    }
+    lv_obj_set_style_text_font(date, font, 0);
+    lv_label_set_text(date, text);
+}
+
+static void clock_update(void) {
+    struct tm t;
+    int fmt = 24;
+    const bool known = ui_wall_clock(&t, &fmt);
+    const int min = known ? t.tm_hour * 60 + t.tm_min : -1;
+    const int day = known ? t.tm_yday : -1;
+    if (min == shown_min && day == shown_day && fmt == shown_fmt) return;
+    shown_min = min;
+    shown_day = day;
+    shown_fmt = fmt;
+    write_date(known ? &t : nullptr);
+    lv_obj_invalidate(digits);
+}
+
+static void build_clock(const DisplayGeometry& g) {
+    int cell = usable_w(g) / CLOCK_COLS;
+    if (cell * CLOCK_ROWS > g.height / 2) cell = g.height / 2 / CLOCK_ROWS;
+    digits = lv_obj_create(sheet);
+    lv_obj_remove_style_all(digits);
+    lv_obj_set_size(digits, cell * CLOCK_COLS, cell * CLOCK_ROWS);
+    lv_obj_align(digits, LV_ALIGN_CENTER, 0, -g.height / 16);
+    lv_obj_add_event_cb(digits, draw_digits, LV_EVENT_DRAW_MAIN, nullptr);
+    date = make_label(FONTS[0], THEME_DIM, "");
+    lv_obj_align_to(date, digits, LV_ALIGN_OUT_BOTTOM_MID, 0, 2 * cell);
+    lv_obj_set_style_text_align(date, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(date, g.width);
+    lv_obj_align(date, LV_ALIGN_CENTER, 0, -g.height / 16 + cell * CLOCK_ROWS / 2 + g.height / 10);
+    shown_min = shown_day = -2;   // nothing drawn yet
+    clock_update();
+}
+
+static void row_read(int r, char* out, size_t n) {
+    switch (r) {
+    case ROW_BATTERY: {
+        const int pct = power_hal_battery_pct();
+        const char* how = power_hal_is_charging() ? ", charging" : power_hal_is_vbus_in() ? ", plugged in" : "";
+        if (pct < 0) snprintf(out, n, "None");
+        else snprintf(out, n, "%d%%%s", pct, how);
+        break;
+    }
+    case ROW_BLUETOOTH: snprintf(out, n, "%s", ble_get_state() == BLE_STATE_CONNECTED ? "Connected" : "Waiting"); break;
+    case ROW_NAME:      snprintf(out, n, "%s", ble_get_device_name()); break;
+    case ROW_BOARD:     snprintf(out, n, "%s", CLAWD_ENV); break;
+    default:            snprintf(out, n, "%s", CLAWD_VERSION); break;
+    }
+}
+
+static void board_update(void) {
+    for (int r = 0; r < ROW_COUNT; r++) {
+        char now[sizeof(row_text[0])];
+        row_read(r, now, sizeof(now));
+        if (strcmp(now, row_text[r]) == 0) continue;
+        strcpy(row_text[r], now);
+        lv_label_set_text(rows[r], now);
+    }
+}
+
+static void build_board(const DisplayGeometry& g) {
+    const int16_t w = usable_w(g);
+    for (int r = 0; r < ROW_COUNT; r++) row_read(r, row_text[r], sizeof(row_text[r]));
+    // One size for every row: the largest where the widest one fits, with
+    // room for the battery's longest words.
+    const lv_font_t* font = FONTS[0];
+    for (const lv_font_t* f : FONTS) {
+        font = f;
+        const int gap = lv_font_get_line_height(f);
+        int widest = layout_text_width(f, ROW_TITLE[ROW_BATTERY]) + gap + layout_text_width(f, "100%, plugged in");
+        for (int r = 0; r < ROW_COUNT; r++) {
+            const int need = layout_text_width(f, ROW_TITLE[r]) + gap + layout_text_width(f, row_text[r]);
+            if (need > widest) widest = need;
+        }
+        if (widest <= w && gap * ROW_COUNT * 3 / 2 <= g.height * 4 / 5) break;
+    }
+    const int line = lv_font_get_line_height(font);
+    int step = g.height * 7 / 10 / ROW_COUNT;
+    if (step > line * 5 / 2) step = line * 5 / 2;
+    const int left = (g.width - w) / 2;
+    int y = (g.height - step * (ROW_COUNT - 1) - line) / 2;
+    for (int r = 0; r < ROW_COUNT; r++, y += step) {
+        lv_obj_t* t = make_label(font, THEME_DIM, ROW_TITLE[r]);
+        lv_obj_set_pos(t, left, y);
+        rows[r] = make_label(font, THEME_TEXT, row_text[r]);
+        const int used = layout_text_width(font, ROW_TITLE[r]) + line / 4;
+        lv_label_set_long_mode(rows[r], LV_LABEL_LONG_DOT);
+        lv_obj_set_size(rows[r], w - used, line);
+        lv_obj_set_style_text_align(rows[r], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(rows[r], left + used, y);
+    }
+}
+
+static void build(void) {
+    const DisplayGeometry g = display_geometry();
+    sheet = lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(sheet);
+    lv_obj_set_size(sheet, g.width, g.height);
+    lv_obj_clear_flag(sheet, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(sheet, THEME_BG, 0);
+    lv_obj_set_style_bg_opa(sheet, LV_OPA_COVER, 0);
+    if (page == PAGE_CLOCK) build_clock(g);
+    else build_board(g);
+}
+
+void pages_rebuild(void) {
+    if (sheet) lv_obj_delete(sheet);
+    sheet = digits = date = nullptr;
+    for (lv_obj_t*& r : rows) r = nullptr;
+}
+
+void pages_home(void) {
+    page = PAGE_METERS;
+    pages_rebuild();
+}
+
+void pages_next(void) {
+    // The alert is on the meters: its message stays in sight.
+    if (minimal_mode() || ui_alert_shown()) return;
+    page = (Page)((page + 1) % PAGE_COUNT);
+    pages_rebuild();
+}
+
+Page pages_shown(void) { return page; }
+
+void pages_tick(void) {
+    if (page == PAGE_METERS) return;
+    if (minimal_mode()) { pages_home(); return; }
+    if (!sheet) build();
+    // Clawd's actors raise themselves on this screen; the sheet stays over them.
+    lv_obj_t* scr = lv_screen_active();
+    if (lv_obj_get_index(sheet) != (int32_t)lv_obj_get_child_count(scr) - 1) lv_obj_move_foreground(sheet);
+    if (page == PAGE_CLOCK) clock_update();
+    else board_update();
+}

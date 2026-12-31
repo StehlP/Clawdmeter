@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use clawdmeter_core::autostart::{self, LaunchMode};
 use clawdmeter_core::buttons::{
-    KeyChord, LabelStyle, MediaKey, Scene, Unmappable, MOD_ALT, MOD_CTRL, MOD_GUI, MOD_SHIFT,
+    press_number, KeyChord, LabelStyle, MediaKey, Scene, Unmappable, MOD_ALT, MOD_CTRL, MOD_GUI, MOD_SHIFT,
 };
 use clawdmeter_core::config::{
     parse_rgb, AlertOn, AttentionAnim, Button, ButtonAction, ClockMode, ColorToken, ConfigFile, DeviceTheme,
@@ -44,6 +44,7 @@ use crate::diff::{line_diff, with_context, DiffLine};
 use crate::errors;
 use crate::hooks::install::{self as hooks, HookPlan, HookStatus, HOOKS};
 use crate::ipc::{self, AppCommand, FirmwareRecord, StatusSnapshot};
+use crate::scripts;
 use crate::tilde;
 use crate::Page;
 
@@ -93,6 +94,8 @@ pub struct SettingsView {
     /// One of this view's pages is on screen.
     visible: bool,
     snap: Option<StatusSnapshot>,
+    /// The file just picked for a press, and why it can't run.
+    script_refused: Option<((Button, Gesture), &'static str)>,
     settings: Settings,
     config_error: Option<String>,
     hooks: Vec<HookRow>,
@@ -200,6 +203,7 @@ impl SettingsView {
             embedded: false,
             visible: false,
             snap: None,
+            script_refused: None,
             config_error: None,
             hooks: Vec::new(),
             preview: None,
@@ -1552,8 +1556,11 @@ impl SettingsView {
             true => ("keyboard", "Press keys…".to_owned(), "Recording a shortcut"),
             false => (
                 action_icon(action),
-                action.label(LabelStyle::current()),
-                action_hint(b, action, self.settings.accounts().nth(1).is_some()),
+                self.action_label(b, Gesture::Press),
+                match self.script_error(b, Gesture::Press) {
+                    Some(_) => "Script didn't run",
+                    None => action_hint(b, action, self.settings.accounts().nth(1).is_some()),
+                },
             ),
         };
         let label_color = match (listening, action) {
@@ -1629,10 +1636,104 @@ impl SettingsView {
                                 .min_w_0()
                                 .truncate()
                                 .when(a != ButtonAction::None, |d| d.text_color(t.text))
-                                .child(a.label(LabelStyle::current())),
+                                .child(self.action_label(b, g)),
                         )
                 }))
             })
+    }
+
+    /// What a press does, a script by its file's name.
+    fn action_label(&self, b: Button, g: Gesture) -> String {
+        let action = self.settings.buttons.get(b, g);
+        let file = self.settings.script(b, g).filter(|_| action == ButtonAction::Script);
+        file.and_then(Path::file_name)
+            .map_or_else(|| action.label(LabelStyle::current()), |n| n.to_string_lossy().into_owned())
+    }
+
+    /// Why this press's script last failed.
+    fn script_error(&self, b: Button, g: Gesture) -> Option<String> {
+        let failed = self.snap.as_ref()?.script_errors.iter().find(|e| e.press == press_number(b, g))?;
+        (self.settings.buttons.get(b, g) == ButtonAction::Script).then(|| failed.message.clone())
+    }
+
+    /// The file this press runs, and the button that picks it.
+    fn script_editor(&self, t: &Theme, b: Button, cx: &mut Context<Self>) -> gpui::Div {
+        let id = button_id(b);
+        let g = self.button_gesture;
+        let file = self.settings.script(b, g);
+        let on = self.settings.buttons.get(b, g) == ButtonAction::Script;
+        let chip = file.map(|f| {
+            let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            choice_chip(t, format!("{id}-script"), "terminal", name, on).on_click(cx.listener(move |v, _, _, cx| {
+                v.save(|s, _| s.buttons.set(b, g, ButtonAction::Script));
+                cx.notify();
+            }))
+        });
+        let me = cx.entity().downgrade();
+        let choose = button(
+            t,
+            SharedString::from(format!("{id}-script-choose")),
+            if file.is_some() { "Change…" } else { "Choose a file…" },
+            ButtonKind::Small,
+            true,
+            move |_, _, cx| {
+                let _ = me.update(cx, |v, cx| v.choose_script(b, g, cx));
+            },
+        );
+        let place = file.map(|f| tilde(&f.display().to_string(), &self.paths.home));
+        let refused = self.script_refused.as_ref().filter(|(at, _)| *at == (b, g)).map(|(_, why)| (*why).to_owned());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().flex().flex_wrap().items_center().gap(px(8.)).children(chip).child(choose))
+            .child(caption(
+                t,
+                place.unwrap_or_else(|| {
+                    if cfg!(windows) {
+                        "A .ps1, .bat, .cmd, .exe or .py file, or a shortcut. It runs on this computer.".to_owned()
+                    } else {
+                        "A script or a program. It runs on this computer.".to_owned()
+                    }
+                }),
+            ))
+            .children(refused.or_else(|| self.script_error(b, g)).map(|e| {
+                div()
+                    .debug_selector(move || format!("{id}-script-error"))
+                    .text_size(px(12.5))
+                    .text_color(t.bad)
+                    .child(e)
+            }))
+    }
+
+    fn choose_script(&mut self, b: Button, g: Gesture, cx: &mut Context<Self>) {
+        self.stop_recording();
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose the file this button runs".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut paths))) = rx.await {
+                let Some(path) = paths.pop() else { return };
+                let _ = this.update(cx, |v, cx| {
+                    v.use_script(b, g, path);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn use_script(&mut self, b: Button, g: Gesture, path: PathBuf) {
+        self.script_refused = scripts::check(&path).err().map(|why| ((b, g), why));
+        if self.script_refused.is_none() {
+            self.save(|s, _| {
+                s.set_script(b, g, Some(path));
+                s.buttons.set(b, g, ButtonAction::Script);
+            });
+        }
     }
 
     /// A button's editor: keys, media keys, the board's own actions and a
@@ -1674,6 +1775,8 @@ impl SettingsView {
             })
             .child(choice(format!("{id}-sounds"), ButtonAction::Sounds, "Sounds on/off".into()))
             .child(choice(format!("{id}-sound-volume"), ButtonAction::SoundVolume, "Sound volume".into()))
+            .child(choice(format!("{id}-next-screen"), ButtonAction::NextScreen, "Next screen".into()))
+            .child(choice(format!("{id}-clawd-color"), ButtonAction::ClawdColor, "Clawd's color".into()))
             .child(choice(format!("{id}-screen-off"), ButtonAction::ScreenOff, "Screen off".into()))
             // The countdown runs while the button is held.
             .when(b == Button::Pwr && gestures && g == Gesture::Hold, |d| {
@@ -1693,6 +1796,7 @@ impl SettingsView {
             .child(editor_section(t, "Media", media))
             .child(editor_section(t, "Clawd", self.scene_picker(t, b, cx)))
             .child(editor_section(t, "Other", other))
+            .child(editor_section(t, "Script", self.script_editor(t, b, cx)))
             .child(editor_section(t, "Shortcut", self.shortcut_editor(t, b, cx)))
     }
 
@@ -2745,6 +2849,9 @@ fn action_icon(a: ButtonAction) -> &'static str {
         ButtonAction::SoundVolume => "volume-2",
         ButtonAction::ScreenOff => "moon",
         ButtonAction::PowerOff => "power",
+        ButtonAction::NextScreen => "monitor",
+        ButtonAction::ClawdColor => "palette",
+        ButtonAction::Script => "terminal",
         ButtonAction::Scene(_) => "sparkles",
         ButtonAction::Media(MediaKey::PlayPause) => "play",
         ButtonAction::Media(MediaKey::Previous) => "skip-back",
@@ -2768,6 +2875,9 @@ fn action_hint(b: Button, a: ButtonAction, several: bool) -> &'static str {
         ButtonAction::SoundVolume => "Steps the chime's volume",
         ButtonAction::ScreenOff => "Until you touch it",
         ButtonAction::PowerOff => "After a countdown",
+        ButtonAction::NextScreen => "Meters, clock, board",
+        ButtonAction::ClawdColor => "The next of six",
+        ButtonAction::Script => "Runs on this computer",
         ButtonAction::Scene(_) => "Clawd plays it",
         ButtonAction::NextAccount if several => "Shows the next account",
         ButtonAction::NextAccount => "Needs two accounts",
@@ -3552,6 +3662,9 @@ mod tests {
                 ButtonAction::SoundVolume,
                 ButtonAction::ScreenOff,
                 ButtonAction::PowerOff,
+                ButtonAction::NextScreen,
+                ButtonAction::ClawdColor,
+                ButtonAction::Script,
                 ButtonAction::Scene(Scene::RANDOM),
                 ButtonAction::None,
             ])
@@ -3595,6 +3708,48 @@ mod tests {
         cx.run_until_parked();
         let menu = cx.debug_bounds("button-primary-scene-menu").unwrap();
         assert!(menu.size.height <= px(384.), "{menu:?}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    /// A press's script: its file is kept beside the action, one per press,
+    /// and a failed run is told in the editor.
+    #[gpui::test]
+    fn a_button_runs_a_script(cx: &mut TestAppContext) {
+        let paths = home("script");
+        let p = paths.clone();
+        let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
+        cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
+        let config = || std::fs::read_to_string(&paths.config_file).unwrap();
+        click(cx, "button-primary");
+        click(cx, "button-primary-gesture-1");
+        assert!(cx.debug_bounds("button-primary-script").is_none(), "no file yet");
+        let pick = |cx: &mut VisualTestContext, name: &str| {
+            let file = paths.home.join(name);
+            view.update(cx, |v, cx| {
+                v.use_script(Button::Primary, Gesture::Double, file);
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        pick(cx, "C# lights.bat");
+        assert!(cx.debug_bounds("button-primary-script-error").is_some());
+        assert!(!config().contains("button_primary_double"), "{}", config());
+        pick(cx, "lights.bat");
+        assert!(cx.debug_bounds("button-primary-script-error").is_none());
+        assert!(config().contains("button_primary_double = script\n"), "{}", config());
+        assert!(config().contains("button_primary_double_script = "), "{}", config());
+        view.read_with(cx, |v, _| assert_eq!(v.action_label(Button::Primary, Gesture::Double), "lights.bat"));
+        click(cx, "button-primary-next-screen");
+        assert!(config().contains("button_primary_double = next-screen\n"), "{}", config());
+        click(cx, "button-primary-script");
+        assert!(config().contains("button_primary_double = script\n"), "the file is still there: {}", config());
+        view.update(cx, |v, cx| {
+            let failed = scripts::ScriptError { press: 3, message: "Didn't start.".into() };
+            v.snap = Some(StatusSnapshot { script_errors: vec![failed], ..Default::default() });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("button-primary-script-error").is_some());
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 

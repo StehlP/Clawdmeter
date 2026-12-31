@@ -134,7 +134,7 @@ The app writes one complete JSON object per write to RX
   (heartbeats and writes between polls): the rate math and reset detector skip
   them, but a new `es` in the same write still fires.
 - Device settings, on every data payload: `k1`/`k2`/`k3` (what the
-  primary, secondary and PWR buttons do: presets 0–11, keyboard shortcuts
+  primary, secondary and PWR buttons do: presets 0–14, keyboard shortcuts
   and media keys as bit fields, `button_action.h`), `bg` (their double press
   and hold, 30 hex digits, `button_press.h`), `lv` (liveliness 1–5), `aa`
   (attention animation seconds: 120, 30, 10, 0 = off; only his animation,
@@ -167,7 +167,9 @@ The app writes one complete JSON object per write to RX
   an alert; `{"next":true}` on TX when a Next account button (preset 7) is
   pressed, and the app saves the next `device_account`;
   `{"mute":true|false}` on TX, once per connection and when a button switches
-  the sounds (preset 8), which silences the app's own chime too. The app clears its own alert and doesn't echo a clear back. Alerts
+  the sounds (preset 8), which silences the app's own chime too;
+  `{"run":n}` on TX when a Run a script button (preset 14) is pressed: only
+  which press, and the app runs the file its config has for it. The app clears its own alert and doesn't echo a clear back. Alerts
   nobody clears expire in the app after 2 minutes (a test alert after 30 s);
   if the device still shows one, the app sends `x`.
 

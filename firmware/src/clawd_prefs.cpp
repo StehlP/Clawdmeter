@@ -1,4 +1,5 @@
 #include "clawd_prefs.h"
+#include "pages.h"
 #include "clawd_director.h"
 #include "clawd_policy.h"
 #include "ui.h"
@@ -80,6 +81,8 @@ void theme_prefs_load(void) {
         device_console().printf("Theme: %s (saved)\n", hex);
     }
     prefs.begin("clawdmeter", true);
+    theme_clawd_pick_set(prefs.getUChar("clawd_col", 0));
+    if (theme_clawd_pick()) clawd_anim_recolor();
     if (prefs.isKey("fable_col")) theme_fable_set((uint32_t)prefs.getInt("fable_col", (int32_t)theme_fable_hex()));
     prefs.end();
 }
@@ -258,19 +261,34 @@ void fable_color_set(uint32_t rgb) {
     device_console().printf("Fable colour: %06lx\n", (unsigned long)theme_fable_hex());
 }
 
+static void repaint(void) {
+    ui_apply_theme();
+    pages_rebuild();
+    face_apply_theme();
+    clawd_anim_recolor();
+    mascot_repaint();
+    performer_repaint();
+}
+
+void clawd_color_next(void) {
+    if (board_caps().mono_panel) return;   // 1-bit: one colour
+    theme_clawd_pick_set((theme_clawd_pick() + 1) % THEME_CLAWD_PICKS);
+    save("clawd_col", (uint8_t)theme_clawd_pick());
+    repaint();
+    device_console().printf("Clawd colour: %d (%06lx)\n", theme_clawd_pick(), (unsigned long)theme_hex(TH_CLAWD));
+}
+
 void theme_set(const uint32_t p[TH_COUNT]) {
     if (board_caps().mono_panel) return;   // 1-bit: the default palette only
+    const int pick = theme_clawd_pick();
     if (!theme_palette_set(p)) return;
+    if (theme_clawd_pick() != pick) save("clawd_col", 0);   // the app's new colour for him
     char hex[THEME_HEX_LEN + 1];
     theme_format_hex(p, hex);
     Preferences prefs;
     prefs.begin("clawdmeter", false);
     prefs.putBytes("theme", hex, THEME_HEX_LEN);
     prefs.end();
-    ui_apply_theme();
-    face_apply_theme();
-    clawd_anim_recolor();
-    mascot_repaint();
-    performer_repaint();
+    repaint();
     device_console().printf("Theme: %s\n", hex);
 }

@@ -12,6 +12,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::buttons::{press_from_number, press_number, PRESSES};
 pub use crate::buttons::{Button, ButtonAction, ButtonActions, Gesture};
 use crate::paths::Paths;
 use crate::platform::Appearance;
@@ -815,6 +816,10 @@ pub struct Settings {
     /// double press and a hold (`button_primary`, `button_primary_double`,
     /// `button_primary_hold`, …; sent as `k1`, `k2`, `k3` and `bg`).
     pub buttons: ButtonActions,
+    /// The file each press runs (`ButtonAction::Script`), by
+    /// `buttons::press_number`: `button_<b>[_double|_hold]_script`. Kept when
+    /// the button is given something else.
+    pub scripts: [Option<PathBuf>; PRESSES],
     /// Which colours the device uses (`theme`); [`Settings::colors`] is
     /// the palette it gets as `th`, given the OS's appearance.
     pub theme: DeviceTheme,
@@ -929,6 +934,16 @@ impl Settings {
         self.config_dirs.iter().map(|d| (d, false)).chain(self.codex_dirs.iter().map(|d| (d, true)))
     }
 
+    /// The file `g` on `b` runs, when one was chosen.
+    pub fn script(&self, b: Button, g: Gesture) -> Option<&Path> {
+        self.scripts[press_number(b, g)].as_deref()
+    }
+
+    /// Choose the file `g` on `b` runs.
+    pub fn set_script(&mut self, b: Button, g: Gesture, file: Option<PathBuf>) {
+        self.scripts[press_number(b, g)] = file;
+    }
+
     /// The account chosen for the device (`device_account`) as the lists
     /// spell it (`~/b/` names `~/b`), while it's one of them; `None` is
     /// automatic.
@@ -1028,6 +1043,9 @@ impl Settings {
                 }
                 buttons
             },
+            scripts: std::array::from_fn(|n| {
+                cfg.get(&script_key(n)).filter(|s| !s.is_empty()).map(|s| paths.expand_tilde(s))
+            }),
             theme: cfg.get("theme").map(DeviceTheme::parse).unwrap_or_default(),
             custom_colors: {
                 let mut p: Option<Palette> = None;
@@ -1214,6 +1232,12 @@ impl Settings {
                 cfg.set(b.config_key(g), &a.as_str());
             }
         }
+        for (n, file) in self.scripts.iter().enumerate().filter(|(n, file)| current.scripts[*n] != **file) {
+            match file {
+                Some(f) => cfg.set(&script_key(n), &f.display().to_string()),
+                None => cfg.remove(&script_key(n)),
+            }
+        }
         if current.theme != self.theme {
             if self.theme == DeviceTheme::default() {
                 cfg.remove("theme");
@@ -1232,6 +1256,11 @@ impl Settings {
             }
         }
     }
+}
+
+fn script_key(press: usize) -> String {
+    let (b, g) = press_from_number(press).expect("a press");
+    format!("{}_script", b.config_key(g))
 }
 
 /// A comma list of folders, `~` expanded, blanks dropped.
@@ -1536,6 +1565,14 @@ mod tests {
         assert_eq!(cfg.get("button_pwr_hold"), Some("none"));
         assert!(cfg.get("button_pwr_double").is_none());
         assert_eq!(Settings::from_config(&cfg, &paths(), None).buttons, s.buttons);
+        // The file a press runs is its own key, kept with any action.
+        s.set_script(Button::Pwr, Gesture::Double, Some(PathBuf::from("/home/u/my scripts/lights.sh")));
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!(cfg.get("button_pwr_double_script"), Some("/home/u/my scripts/lights.sh"));
+        assert_eq!(Settings::from_config(&cfg, &paths(), None).scripts, s.scripts);
+        s.set_script(Button::Pwr, Gesture::Double, None);
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!(cfg.get("button_pwr_double_script"), None);
     }
 
     #[test]

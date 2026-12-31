@@ -1,12 +1,12 @@
 #pragma once
 
 // What a button does, shown for a moment over the meters: the brightness and
-// volume bars (drag them on a touchscreen), whether the sounds are on, and
+// volume bars (drag them on a touchscreen), a short note, and
 // the countdown to power-off. One at a time, on the top layer. Nothing in
 // minimal mode, except the countdown.
 void popup_brightness(void);     // the level now
 void popup_volume(void);
-void popup_sounds(void);         // "Sounds on" / "Sounds off"
+void popup_note(const char* text);   // a few words: "Sounds on"
 void popup_power_off(int secs);  // the whole screen, until popup_hide()
 void popup_hide(void);
 bool popup_brightness_visible(void);

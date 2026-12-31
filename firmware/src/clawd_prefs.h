@@ -41,6 +41,7 @@ enum ButtonGesture { BTN_PRESS, BTN_DOUBLE, BTN_HOLD, BTN_GESTURE_COUNT };
 void    button_action_set(ButtonSlot slot, ButtonGesture gesture, int32_t action);   // apply; saved only when it changes
 int32_t button_action_get(ButtonSlot slot, ButtonGesture gesture);
 void theme_set(const uint32_t p[TH_COUNT]);   // repaint live; saved only when it changes
+void clawd_color_next(void);                  // a button: his next colour, saved (theme_clawd_pick)
 void fable_color_set(uint32_t rgb);           // repaint live; saved only when it changes
 
 // Display rotation (`ro`). -1 = auto (BoardCaps::orient_auto: the IMU, or a

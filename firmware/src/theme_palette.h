@@ -40,6 +40,13 @@ void theme_format_hex(const uint32_t in[TH_COUNT], char out[THEME_HEX_LEN + 1]);
 
 // The live palette (starts at THEME_DEFAULTS).
 uint32_t theme_hex(ThemeColor c);
+// A button's own colour for Clawd (0..THEME_CLAWD_PICKS-1), over the palette's:
+// theme_hex(TH_CLAWD) reads it. 0 = the palette's own. A palette that brings
+// another Clawd colour takes over, so the last choice made is the one shown.
+#define THEME_CLAWD_PICKS 6
+int  theme_clawd_pick(void);
+void theme_clawd_pick_set(int pick);      // out of range = 0
+
 // Replace the live palette; true when any colour changed.
 bool theme_palette_set(const uint32_t p[TH_COUNT]);
 
