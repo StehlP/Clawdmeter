@@ -17,8 +17,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The official version this is based on: a later one is still announced.
-  VERSION: "3.0.0"
 
 jobs:
   test:
@@ -55,9 +53,10 @@ jobs:
           workspaces: desktop
       - working-directory: desktop
         run: |
-          # Shown in the app, so it's clear this isn't the official build. The
-          # installer's own version has to stay plain numbers.
-          export CLAWDMETER_VERSION="$VERSION+custom"
+          # <official version>+custom.<n>, shown in the app.
+          CLAWDMETER_VERSION="$(tr -d '\r\n' < ../tools/packaging/custom-version)"
+          export CLAWDMETER_VERSION
+          echo "FULL=$CLAWDMETER_VERSION" >> "$GITHUB_ENV"
           cargo build --release --locked -p clawdmeter-app --target x86_64-pc-windows-msvc
           target/x86_64-pc-windows-msvc/release/clawdmeter.exe --version
       - name: Installer
@@ -65,17 +64,18 @@ jobs:
           DOTNET_ROLL_FORWARD: Major
         run: |
           mkdir -p dist
+          # The installer's own version has to stay plain numbers.
           wix="$(cygpath -u "$RUNNER_TEMP")/wix"
           dotnet tool install wix --version 5.0.2 --tool-path "$wix"
           "$wix/wix" extension add -g WixToolset.Util.wixext/5.0.2
           "$wix/wix" extension add -g WixToolset.UI.wixext/5.0.2
           "$wix/wix" build tools/packaging/wix/{clawdmeter.wxs,finish.wxs,finish.fr-FR.wxl} -arch x64 \
             -d Finish=1 -culture fr-FR -ext WixToolset.UI.wixext \
-            -d "Version=$VERSION" \
+            -d "Version=${FULL%%+*}" \
             -d "Exe=desktop/target/x86_64-pc-windows-msvc/release/clawdmeter.exe" \
             -d "Icon=tools/packaging/icons/clawdmeter.ico" \
             -ext WixToolset.Util.wixext \
-            -o "dist/clawdmeter-custom-windows-x86_64.msi"
+            -o "dist/clawdmeter-${FULL/+/-}-windows-x86_64.msi"
           rm -f dist/*.wixpdb
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

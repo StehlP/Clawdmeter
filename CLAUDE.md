@@ -240,6 +240,13 @@ Workflows in `.github/workflows/`:
   macOS and Windows, plus workspace clippy on macOS.
 - `release.yml`: runs on `v*` tags; see the `cutting-a-release` skill.
 
+## This fork's version
+
+`tools/packaging/custom-version` holds `<official version>+custom.<n>`, the
+version of both the app (`windows-app.yml`) and the firmware (`v` in front).
+Add 1 to `n` before each build handed over for installing; after merging a
+new official release, change the first part and restart at `custom.1`.
+
 ## Skills
 
 Project skills in `.claude/skills/`:
