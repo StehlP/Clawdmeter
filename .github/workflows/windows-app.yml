@@ -5,7 +5,7 @@ name: Windows app
 
 on:
   push:
-    branches: [chime-quand-fini]
+    branches: [custom]
   workflow_dispatch:
 
 permissions:
@@ -73,7 +73,7 @@ jobs:
             -d "Exe=desktop/target/x86_64-pc-windows-msvc/release/clawdmeter.exe" \
             -d "Icon=tools/packaging/icons/clawdmeter.ico" \
             -ext WixToolset.Util.wixext \
-            -o "dist/clawdmeter-chime-windows-x86_64.msi"
+            -o "dist/clawdmeter-custom-windows-x86_64.msi"
           rm -f dist/*.wixpdb
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
