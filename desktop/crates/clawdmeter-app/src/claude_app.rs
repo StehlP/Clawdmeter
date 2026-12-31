@@ -50,6 +50,14 @@ fn is_claude(name: &str, aumid: &str) -> bool {
     name.trim().eq_ignore_ascii_case("claude") || aumid.to_ascii_lowercase().contains("claude")
 }
 
+/// Whether a window of the Claude app is in front (Windows; never elsewhere).
+pub fn in_front() -> bool {
+    #[cfg(windows)]
+    return win::claude_in_front();
+    #[cfg(not(windows))]
+    false
+}
+
 #[cfg(not(windows))]
 fn start(_enabled: Arc<AtomicBool>, _tx: mpsc::Sender<ClaudeAppEvent>) {}
 
@@ -166,7 +174,7 @@ mod win {
     }
 
     /// Whether the window in front belongs to `claude.exe`.
-    fn claude_in_front() -> bool {
+    pub fn claude_in_front() -> bool {
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         // SAFETY: plain queries; the handle is closed, and `len` is the

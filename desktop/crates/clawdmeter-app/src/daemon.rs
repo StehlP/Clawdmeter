@@ -679,7 +679,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                         reload_settings(&paths, &mut engine, &mut claude);
                         scripts.run(press, engine.settings());
                     }
-                    DeviceEvent::Open(id) => sessions.open(id),
+                    DeviceEvent::Open(id) => sessions.open(id, now),
                     DeviceEvent::Camera(ask) => printer.on_camera_ask(ask, now),
                     DeviceEvent::Muted(muted) => {
                         log::info!("sounds {} on the device", if muted { "off" } else { "on" });

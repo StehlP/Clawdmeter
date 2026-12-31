@@ -3,6 +3,7 @@
 //! session; the daemon's, which sends them to the board; and opening the one
 //! whose planet was tapped.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use clawdmeter_ble::DeviceLink;
 use clawdmeter_core::attention::AlertKind;
-use clawdmeter_core::sessions::{Record, Tracker};
+use clawdmeter_core::sessions::{Record, State, Tracker};
 use serde_json::Value;
 
 /// The same frame is sent again this often, for a board that restarted (s).
@@ -19,6 +20,13 @@ const REPEAT_EVERY: i64 = 30;
 const KEEP_FILES: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often a session's process is looked for (s).
 const ALIVE_EVERY: i64 = 10;
+/// How often it is looked at which sessions you have seen (s).
+const SEEN_EVERY: i64 = 2;
+/// A finished session keeps its planet this long at least, seen or not, so
+/// that its end shows on the board (s).
+const DONE_SHOWS: i64 = 6;
+/// And this long after a tap on it, for the board to answer the tap (s).
+const TAP_SHOWS: i64 = 2;
 
 fn dir(state_dir: &Path) -> PathBuf {
     state_dir.join("sessions")
@@ -62,7 +70,7 @@ pub fn note(v: &Value, origin: &Origin, state_dir: &Path, now: u64) -> io::Resul
     fs::create_dir_all(&dir)?;
     let file = dir.join(format!("{session}.json"));
     let before = read(&file).unwrap_or_default();
-    let folder = origin.project.clone().or(Some(before.d).filter(|d| !d.is_empty()));
+    let folder = origin.project.clone().or(Some(before.d.clone()).filter(|d| !d.is_empty()));
     let record = Record {
         t: now as i64,
         e: event.to_owned(),
@@ -71,6 +79,12 @@ pub fn note(v: &Value, origin: &Origin, state_dir: &Path, now: u64) -> io::Resul
         p: if origin.host.is_some() { None } else { before.p.or_else(window::claude_process) },
         h: origin.host.clone(),
     };
+    // Still done: "Claude is waiting for your input" a minute after its turn
+    // is no news, and must not bring back a session already seen.
+    let done = |r: &Record| r.state(r.t) == Some(State::Done);
+    if done(&record) && !before.e.is_empty() && done(&before) {
+        return Ok(());
+    }
     let tmp = dir.join(format!("{session}.{}", std::process::id()));
     fs::write(&tmp, serde_json::to_string(&record)?)?;
     fs::rename(&tmp, &file).inspect_err(|_| {
@@ -101,6 +115,78 @@ fn read_all(dir: &Path, now: SystemTime) -> Vec<(String, Record)> {
     out
 }
 
+/// What the Claude app's own file on a session says, of all it holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct HostFile {
+    /// Unix milliseconds: when it was last brought up in the app.
+    last_focused_at: i64,
+    is_archived: bool,
+}
+
+/// The Claude app's session files, `claude-code-sessions/<account>/<org>/
+/// local_….json` in its data folder. Only ever read. They are the app's own
+/// and may change with it: without them a done session leaves after a tap or
+/// its half hour.
+#[derive(Debug, Default)]
+struct HostApp {
+    roots: Vec<PathBuf>,
+    /// By session, with the file's time when it was read.
+    files: HashMap<String, (SystemTime, HostFile)>,
+}
+
+impl HostApp {
+    fn on_this_computer() -> Self {
+        let mut roots = Vec::new();
+        // Windows: a folder of its own for each edition of the app.
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)) {
+            for d in fs::read_dir(Path::new(&local).join("Claude-Data")).into_iter().flatten().flatten() {
+                roots.push(d.path().join("claude-code-sessions"));
+            }
+        }
+        let (var, config) = if cfg!(windows) {
+            ("APPDATA", "")
+        } else if cfg!(target_os = "macos") {
+            ("HOME", "Library/Application Support")
+        } else {
+            ("HOME", ".config")
+        };
+        if let Some(home) = std::env::var_os(var) {
+            roots.push(Path::new(&home).join(config).join("Claude/claude-code-sessions"));
+        }
+        HostApp { roots, files: HashMap::new() }
+    }
+
+    fn refresh(&mut self) {
+        let under = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+        let mut now = HashMap::new();
+        for file in self.roots.iter().flat_map(|r| under(r)).flat_map(|d| under(&d)).flat_map(|d| under(&d)) {
+            let name = file.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json"));
+            let Some(name) = name.filter(|n| n.starts_with("local_")) else { continue };
+            let Ok(at) = fs::metadata(&file).and_then(|m| m.modified()) else { continue };
+            let known = self.files.get(name).copied();
+            let read = match known {
+                Some((t, f)) if t == at => Some(f),
+                // One caught while it is being written is as it was.
+                _ => fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).or(known.map(|(_, f)| f)),
+            };
+            if let Some(f) = read {
+                now.insert(name.to_owned(), (at, f));
+            }
+        }
+        self.files = now;
+    }
+
+    fn get(&self, id: &str) -> Option<HostFile> {
+        self.files.get(id).map(|(_, f)| *f)
+    }
+
+    /// The session the app shows: the last one brought up.
+    fn shown(&self) -> Option<&str> {
+        self.files.iter().max_by_key(|(_, (_, f))| f.last_focused_at).map(|(id, _)| id.as_str())
+    }
+}
+
 /// The daemon's side.
 #[derive(Debug, Default)]
 pub struct Sessions {
@@ -111,12 +197,17 @@ pub struct Sessions {
     /// Processes seen to have ended.
     ended: Vec<u32>,
     alive_at: i64,
+    host: HostApp,
+    /// The done sessions you have seen: the time of the end that was seen,
+    /// and from when the planet may go.
+    seen: HashMap<String, (i64, i64)>,
+    seen_at: i64,
 }
 
 impl Sessions {
     /// Follow the files under this state dir.
     pub fn new(state_dir: &Path) -> Self {
-        Sessions { state_dir: state_dir.to_path_buf(), ..Sessions::default() }
+        Sessions { state_dir: state_dir.to_path_buf(), host: HostApp::on_this_computer(), ..Sessions::default() }
     }
 
     fn records(&mut self, now: i64) -> Vec<(String, Record)> {
@@ -130,7 +221,38 @@ impl Sessions {
             self.ended = window::ended(&pids);
         }
         all.retain(|(_, r)| r.p.is_none_or(|p| !self.ended.contains(&p)));
+        if now - self.seen_at >= SEEN_EVERY {
+            self.seen_at = now;
+            self.host.refresh();
+            self.look(&all, now, crate::claude_app::in_front(), window::in_front);
+        }
+        let archived = |r: &Record| r.h.as_deref().and_then(|h| self.host.get(h)).is_some_and(|f| f.is_archived);
+        all.retain(|(s, r)| {
+            let seen = self.seen.get(s).is_some_and(|(t, from)| *t == r.t && now >= *from);
+            !archived(r) && !(seen && r.state(now) == Some(State::Done))
+        });
         all
+    }
+
+    /// Note the done sessions you have seen since: brought up in the Claude
+    /// app, or on show there or in their terminal with that window in front.
+    fn look(&mut self, all: &[(String, Record)], now: i64, app_in_front: bool, in_front: impl Fn(&[u32]) -> Vec<u32>) {
+        self.seen.retain(|s, (t, _)| all.iter().any(|(a, r)| a == s && r.t == *t));
+        let new: Vec<&(String, Record)> =
+            all.iter().filter(|(s, r)| r.state(now) == Some(State::Done) && !self.seen.contains_key(s)).collect();
+        let pids: Vec<u32> = new.iter().filter_map(|(_, r)| r.p).collect();
+        let front = if pids.is_empty() { Vec::new() } else { in_front(&pids) };
+        let shown = self.host.shown().filter(|_| app_in_front);
+        for (s, r) in new {
+            let seen = match (r.h.as_deref(), r.p) {
+                (Some(h), _) => shown == Some(h) || self.host.get(h).is_some_and(|f| f.last_focused_at / 1000 >= r.t),
+                (None, Some(p)) => front.contains(&p),
+                (None, None) => false,
+            };
+            if seen {
+                self.seen.insert(s.clone(), (r.t, r.t + DONE_SHOWS));
+            }
+        }
     }
 
     /// One daemon tick. `link` is `None` while there is no board that has the
@@ -152,8 +274,8 @@ impl Sessions {
     }
 
     /// The board's planet `id` was tapped: bring its session to the front.
-    pub fn open(&self, id: u8) {
-        let Some(session) = self.tracker.session(id) else { return };
+    pub fn open(&mut self, id: u8, now: i64) {
+        let Some(session) = self.tracker.session(id).map(str::to_owned) else { return };
         let Some(record) = read(&dir(&self.state_dir).join(format!("{session}.json"))) else { return };
         let how = match (record.link(), record.p) {
             (Some(link), _) => window::open_link(&link),
@@ -161,7 +283,12 @@ impl Sessions {
             (None, None) => Err("it isn't known where it runs".into()),
         };
         match how {
-            Ok(()) => log::info!("opened a session for the device"),
+            Ok(()) => {
+                log::info!("opened a session for the device");
+                if record.state(now) == Some(State::Done) {
+                    self.seen.insert(session, (record.t, now + TAP_SHOWS));
+                }
+            }
             Err(e) => log::warn!("couldn't open the session asked for by the device: {e}"),
         }
     }
@@ -179,8 +306,9 @@ mod window {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_MOUSE};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, EnumWindows, GetWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, SetForegroundWindow, ShowWindow, ASFW_ANY, GW_OWNER, SW_RESTORE, SW_SHOWNORMAL,
+        AllowSetForegroundWindow, EnumWindows, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, ASFW_ANY, GW_OWNER,
+        SW_RESTORE, SW_SHOWNORMAL,
     };
 
     /// Each process's parent and file name.
@@ -239,6 +367,18 @@ mod window {
             return Vec::new();
         }
         pids.iter().copied().filter(|p| !all.get(p).is_some_and(|(_, n)| is_claude(n))).collect()
+    }
+
+    /// Those of `pids` whose window is the one in front.
+    pub fn in_front(pids: &[u32]) -> Vec<u32> {
+        let mut front = 0;
+        // SAFETY: plain queries; no window in front leaves 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut front) };
+        let all = processes();
+        if all.get(&front).is_none_or(|(_, n)| n == "explorer.exe") {
+            return Vec::new();
+        }
+        pids.iter().copied().filter(|p| line(&all, *p).contains(&front)).collect()
     }
 
     /// Windows lets a program raise a window only after some input of its
@@ -337,6 +477,10 @@ mod window {
         Vec::new()
     }
 
+    pub fn in_front(_pids: &[u32]) -> Vec<u32> {
+        Vec::new()
+    }
+
     pub fn open_link(link: &str) -> Result<(), String> {
         let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
         let mut child = Command::new(program)
@@ -397,6 +541,76 @@ mod tests {
         }
         assert_eq!(fs::read_dir(d.join("sessions")).unwrap().count(), 2);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_done_session_leaves_once_seen() {
+        let d = state("seen");
+        let ev = |s: &str, e: &str, host: Option<&str>, t: u64| {
+            let origin = Origin { project: Some("/w/site".into()), host: host.map(Into::into) };
+            let v = json!({"session_id": s, "hook_event_name": e, "notification_type": "idle_prompt"});
+            note(&v, &origin, &d, t).unwrap();
+        };
+        let app = d.join("app/account/org");
+        fs::create_dir_all(&app).unwrap();
+        let host = |id: &str, focused: i64, archived: bool| {
+            let v = json!({"lastFocusedAt": focused * 1000, "isArchived": archived, "title": "x"});
+            fs::write(app.join(format!("{id}.json")), v.to_string()).unwrap();
+        };
+        let mut s = Sessions::new(&d);
+        s.host = HostApp { roots: vec![d.join("app")], ..HostApp::default() };
+        let left = |s: &mut Sessions, now: i64| {
+            let mut v: Vec<String> = s.records(now).into_iter().map(|(s, _)| s).collect();
+            v.sort();
+            v.join(" ")
+        };
+        ev("a", "Stop", Some("local_a"), 1000);
+        ev("b", "Stop", Some("local_b"), 1000);
+        ev("c", "UserPromptSubmit", Some("local_c"), 1000);
+        host("local_a", 990, false);
+        host("local_b", 995, false);
+        host("local_c", 1100, false);
+        assert_eq!(left(&mut s, 1010), "a b c", "none seen since it ended");
+        // Brought up: it goes, and the reminder a minute later leaves it gone.
+        host("local_a", 1012, false);
+        // The time of the file itself is what tells it changed.
+        s.host.files.clear();
+        assert_eq!(left(&mut s, 1014), "b c");
+        ev("a", "Notification", Some("local_a"), 1060);
+        assert_eq!(left(&mut s, 1062), "b c");
+        // At work again, it is back, and has to be seen again.
+        ev("a", "UserPromptSubmit", Some("local_a"), 1070);
+        assert_eq!(left(&mut s, 1072), "a b c");
+        ev("a", "Stop", Some("local_a"), 1080);
+        assert_eq!(left(&mut s, 1090), "a b c");
+        // One at work stays however often it is looked at; an archived one goes.
+        host("local_c", 1100, true);
+        s.host.files.clear();
+        assert_eq!(left(&mut s, 1100), "a b");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_session_on_show_is_seen_as_it_ends() {
+        let done =
+            |h: Option<&str>, p| Record { t: 100, e: "Stop".into(), h: h.map(Into::into), p, ..Record::default() };
+        let all = vec![
+            ("shown".to_owned(), done(Some("local_1"), None)),
+            ("other".to_owned(), done(Some("local_2"), None)),
+            ("term".to_owned(), done(None, Some(7))),
+            ("away".to_owned(), done(None, Some(8))),
+        ];
+        let mut s = Sessions::default();
+        for (id, at) in [("local_1", 90), ("local_2", 80)] {
+            let f = HostFile { last_focused_at: at * 1000, is_archived: false };
+            s.host.files.insert(id.into(), (SystemTime::now(), f));
+        }
+        s.look(&all, 101, false, |_| Vec::new());
+        assert!(s.seen.is_empty(), "nobody looks");
+        s.look(&all, 101, true, |_| vec![7]);
+        let mut seen: Vec<_> = s.seen.iter().map(|(s, v)| (s.as_str(), *v)).collect();
+        seen.sort();
+        assert_eq!(seen, [("shown", (100, 100 + DONE_SHOWS)), ("term", (100, 100 + DONE_SHOWS))]);
     }
 
     #[test]

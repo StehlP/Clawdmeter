@@ -245,7 +245,9 @@ hooks or Start at login; on Windows, extract it from the zip first.
 Hooks let Clawd react to activity and show alerts. The local event log
 contains timestamps, event types, and session IDs. For the sessions screen,
 the `sessions` folder beside it holds one small file for each recent session:
-its state, its project's folder, and where it runs. Alerts also store the
+its state, its project's folder, and where it runs. To tell which ones you
+have seen, Clawdmeter reads when each was last opened, and whether it is
+archived, from the Claude app's own session files, and nothing else in them. Alerts also store the
 notification message or the first question from `AskUserQuestion`, which
 is sent to the device. Prompt text and full tool-call payloads are not
 written to the event log.
@@ -699,7 +701,7 @@ desk on it and the project's name below. The color says how it is doing:
 - **Blue**, with a check mark: it is done.
 
 Set a button to **Next screen** to get there. On a touch board, tap a planet
-to bring its session to the front on the computer: the session itself in the
+(it hops, to show the tap was taken) to bring its session to the front on the computer: the session itself in the
 Claude app, or the window it runs in for a terminal (Windows). Tap the sky for
 Clawd's face. Eight planets fit; past that, "+2" counts the rest, never one
 that needs you. With no session, Clawd has the sky to himself and it says
@@ -707,7 +709,10 @@ IDLE; OFFLINE means the computer isn't connected.
 
 It needs the [hooks](#hooks-and-privacy). A session leaves the screen when its
 terminal's Claude Code ends, or after a while without news: 30 minutes once
-done, 1 hour working, 2 hours waiting. **Project names** in the Device page's
+done, 1 hour working, 2 hours waiting. A done one also leaves once you have seen
+it: opened from the board or in the Claude app, or on show when it finished
+(Windows for terminals), and an archived one at once. It is back as soon as it
+works again. **Project names** in the Device page's
 Display tab hides the names.
 
 ### 3D printer

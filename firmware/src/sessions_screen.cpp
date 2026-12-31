@@ -212,7 +212,7 @@ static void globe_draw(const Globe& g, int cx, int cy) {
 
 // ---- The ones at the desks ----
 // Twelve squares by ten, each its own shape; `t` counts up every 300 ms.
-static void worker(int ox, int oy, int look, int state, uint32_t t) {
+static void worker(int ox, int oy, int look, int state, uint32_t t, bool cheer) {
     if (state == SES_WAITING && t % 2) oy -= sq;
     const uint32_t a = COAT[look], b = SHADE[look];
     auto s = [&](int x, int y, int w, int h, uint32_t c) { fill(ox + x * sq, oy + y * sq, ox + (x + w) * sq, oy + (y + h) * sq, c); };
@@ -230,7 +230,7 @@ static void worker(int ox, int oy, int look, int state, uint32_t t) {
     s(slim ? 3 : 2, 7, slim ? 6 : 8, 1, b);
     s(3, 8, 2, 2, a);
     s(7, 8, 2, 2, a);
-    if (state == SES_WAITING) {                                    // both arms up
+    if (state == SES_WAITING || cheer) {                           // both arms up
         s(0, 2, 1, 3, a); s(11, 2, 1, 3, a); s(1, 4, 1, 1, a); s(10, 4, 1, 1, a);
     } else {                                                       // typing, or at rest
         const bool up = state == SES_WORKING && (t + look) % 2;
@@ -248,8 +248,8 @@ static void worker(int ox, int oy, int look, int state, uint32_t t) {
     }
 }
 
-static void desk(int x, int y, int look, int state, uint32_t t) {
-    worker(x - U(12), y - U(20), look, state, t);
+static void desk(int x, int y, int look, int state, uint32_t t, bool cheer) {
+    worker(x - U(12), y - U(20), look, state, t, cheer);
     box(x, y, -12, -5, 24, 2, 0xd9a06a);
     box(x, y, -12, -3, 24, 2, 0x8f5a32);
     box(x, y, -11, -1, 2, 4, 0x6e4530);
@@ -257,6 +257,37 @@ static void desk(int x, int y, int look, int state, uint32_t t) {
     box(x, y, -5, -10, 11, 5, INK);
     box(x, y, -4, -9, 9, 4, 0x8f9cc0);
     box(x, y, -1, -8, 3, 2, STATE_HEX[state]);
+}
+
+// ---- A tap taken ----
+// The planet hops twice, two rings go out from it, and its name lights up.
+#define POP_MS    900
+#define POP_REACH 14                  // how far the rings go, in half squares
+static uint8_t  pop_id = 0;
+static uint32_t pop_at = 0;
+static int      pop_ms = -1;          // how far along, -1 = none
+
+static bool popping(uint8_t id) { return pop_ms >= 0 && id == pop_id; }
+static int pop_lift(void) {
+    const float u = (float)pop_ms / POP_MS;
+    return U((int)lroundf(fabsf(sinf(u * 6.2831853f)) * (u < .5f ? 7 : 3)));
+}
+
+static void ring(int cx, int cy, int r, int thick, uint32_t hex) {
+    for (int v = -r; v <= r; v++) {
+        const int w = disc_half(r, v), in = abs(v) < r - thick ? disc_half(r - thick, v) : -1;
+        if (in < 0) { box(cx, cy, -w, v, 2 * w + 1, 1, hex); continue; }
+        box(cx, cy, -w, v, w - in, 1, hex);
+        box(cx, cy, in + 1, v, w - in, 1, hex);
+    }
+}
+
+static void pop_rings(int cx, int cy, int q, uint32_t hex) {
+    for (int i = 0; i < 2; i++) {
+        const float u = (pop_ms - i * 220) / 600.f;
+        if (u < 0 || u >= 1) continue;
+        ring(cx, cy, q + 1 + (int)(u * (POP_REACH - 1)), u < .5f ? 2 : 1, i ? hex : 0xffffff);
+    }
 }
 
 static void icon(int x, int y, int state, uint32_t t) {
@@ -413,11 +444,14 @@ static void draw(lv_event_t* e) {
     for (int j = 0; j < n; j++) {
         const int i = by_height[j], look = list.s[i].look, state = list.s[i].state;
         const Spot& s = spot[i];
-        if (!sees(s.x - U(36), s.y - U(s.q + 24), s.x + U(36), s.y + U(s.q + 4))) continue;
-        if (state == SES_WAITING && t % 2) disc(s.x, s.y, s.q + 2, STATE_HEX[state]);
-        globe_draw(globe[i], s.x, s.y);
-        desk(s.x, s.y - U(s.q - 1), look, state, t);
-        icon(s.x + U(s.x > W * 13 / 16 ? -20 : 14), s.y - U(s.q + 18), state, t);
+        const bool pop = popping(list.s[i].id);
+        if (!sees(s.x - U(36), s.y - U(s.q + (pop ? 34 : 24)), s.x + U(36), s.y + U(s.q + (pop ? POP_REACH + 2 : 4)))) continue;
+        if (pop) pop_rings(s.x, s.y, s.q, STATE_HEX[state]);
+        const int y = s.y - (pop ? pop_lift() : 0);
+        if (state == SES_WAITING && t % 2) disc(s.x, y, s.q + 2, STATE_HEX[state]);
+        globe_draw(globe[i], s.x, y);
+        desk(s.x, y - U(s.q - 1), look, state, t, pop);
+        icon(s.x + U(s.x > W * 13 / 16 ? -20 : 14), y - U(s.q + 18), state, t);
     }
     const int k = text_cell();
     for (int i = 0; i < n; i++) {
@@ -435,7 +469,7 @@ static void draw(lv_event_t* e) {
         int x = s.x - w / 2;
         if (x > x1 - w - U(5)) x = x1 - w - U(5);
         if (x < x0 + U(5)) x = x0 + U(5);
-        text(s.label, x, y, k, STATE_HEX[list.s[i].state]);
+        text(s.label, x, y, k, popping(list.s[i].id) ? 0xffffff : STATE_HEX[list.s[i].state]);
     }
     if (list.more) {
         char more[8];
@@ -476,6 +510,12 @@ static int home_feet(void) { return mid_y + U(big ? 36 : 10); }
 static void invalidate_clawd(void) {
     const int c = clawd.cell ? clawd.cell : home_cell();
     lv_area_t a = { clawd.x - 28 * c, clawd.feet - CLAWD_ART_H * c, clawd.x + 28 * c, clawd.feet + 2 * c };
+    lv_obj_invalidate_area(stage, &a);
+}
+
+static void invalidate_planet(const Spot& s) {
+    const int wide = text_width(s.label, text_cell()) / 2 + U(7), across = U(36) > wide ? U(36) : wide;
+    lv_area_t a = { s.x - across, s.y - U(s.q + 34), s.x + across, s.y + U(s.q + POP_REACH + 4) };
     lv_obj_invalidate_area(stage, &a);
 }
 
@@ -747,6 +787,7 @@ void sessions_build(lv_obj_t* sheet) {
     out = 1;
     side = clawd_rng_chance(&rng, 50) ? 1 : -1;
     trip = false;
+    pop_ms = -1;
     news_act = nullptr;
     extra_ms = now + clawd_rng_range(&rng, 60000, 130000);
     slot_ms = now;
@@ -770,6 +811,12 @@ void sessions_tick(bool shown) {
     if (offline != !known()) {
         offline = !offline;
         lv_obj_invalidate(stage);
+    }
+    static uint32_t pop_drawn = 0;
+    if (pop_ms >= 0 && now - pop_drawn >= 40) {
+        pop_drawn = now;
+        pop_ms = now - pop_at < POP_MS ? (int)(now - pop_at) : -1;
+        for (int i = 0; i < list.count; i++) if (list.s[i].id == pop_id) invalidate_planet(spot[i]);
     }
     // Boards without PSRAM draw it less often.
     static uint32_t glide_ms = 0;
@@ -806,5 +853,8 @@ bool sessions_tap(int x, int y) {
     if (best < 0) return false;
     device_console().printf("sessions: planet %d tapped\n", list.s[best].id);
     ble_send_open(list.s[best].id);
+    pop_id = list.s[best].id;
+    pop_at = millis();
+    pop_ms = 0;
     return true;
 }
