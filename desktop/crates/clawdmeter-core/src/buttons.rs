@@ -18,6 +18,7 @@ pub const MOD_GUI: u8 = 0x08;
 
 const KEY_FLAG: u32 = 0x1_0000;
 const CONSUMER_FLAG: u32 = 0x2_0000;
+const SCENE_FLAG: u32 = 0x3_0000;
 const HOLD_BIT: u32 = 0x1000;
 
 /// A physical button the app can remap.
@@ -509,6 +510,57 @@ fn unmappable_message(key: &str) -> String {
     }
 }
 
+/// One of Clawd's scenes: its number in the firmware's `button_scene_name`,
+/// 0 = a random one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scene(u8);
+
+/// Config spelling and label, by number. Never renumbered.
+const SCENES: [(&str, &str); 18] = [
+    ("random", "Random"),
+    ("crab-walk", "Crab walk"),
+    ("walk", "Walk"),
+    ("wave", "Wave"),
+    ("jump", "Jump"),
+    ("jump-for-joy", "Jump for joy"),
+    ("point", "Point"),
+    ("dance", "Dance"),
+    ("laptop", "Laptop"),
+    ("cloud", "Cloud"),
+    ("magnifier", "Magnifier"),
+    ("motorbike", "Motorbike"),
+    ("trumpet", "Trumpet"),
+    ("basketball", "Basketball"),
+    ("skateboard", "Skateboard"),
+    ("soccer", "Soccer"),
+    ("sailing", "Sailing"),
+    ("peek", "Peek"),
+];
+
+impl Scene {
+    /// A different scene each time.
+    pub const RANDOM: Scene = Scene(0);
+
+    /// Every choice, random first.
+    pub fn all() -> impl Iterator<Item = Scene> {
+        (0..SCENES.len() as u8).map(Scene)
+    }
+
+    /// The config spelling.
+    pub fn as_str(self) -> &'static str {
+        SCENES[self.0 as usize].0
+    }
+
+    /// The Device page's label.
+    pub fn label(self) -> &'static str {
+        SCENES[self.0 as usize].1
+    }
+
+    fn parse(v: &str) -> Option<Self> {
+        Self::all().find(|s| s.as_str() == v)
+    }
+}
+
 /// What a device button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonAction {
@@ -539,6 +591,8 @@ pub enum ButtonAction {
     /// Switch the board off after a countdown: a hold's only, on a board
     /// that can.
     PowerOff,
+    /// Clawd plays one of his scenes on the board.
+    Scene(Scene),
     /// A media key.
     Media(MediaKey),
     /// A recorded keyboard shortcut.
@@ -558,6 +612,9 @@ impl ButtonAction {
         let v = v.trim().to_ascii_lowercase();
         let mut words = v.split_whitespace();
         let (Some(combo), suffix, None) = (words.next(), words.next(), words.next()) else { return default };
+        if combo == "clawd" {
+            return suffix.map_or(Some(Scene::RANDOM), Scene::parse).map_or(default, ButtonAction::Scene);
+        }
         let hold = match suffix {
             None => {
                 if let Some(a) = Self::preset(combo) {
@@ -605,6 +662,7 @@ impl ButtonAction {
             ButtonAction::SoundVolume => "sound-volume".into(),
             ButtonAction::ScreenOff => "screen-off".into(),
             ButtonAction::PowerOff => "power-off".into(),
+            ButtonAction::Scene(s) => format!("clawd {}", s.as_str()),
             ButtonAction::Media(m) => m.as_str().into(),
             ButtonAction::Chord(c) => {
                 let combo = c.combo();
@@ -634,6 +692,7 @@ impl ButtonAction {
             ButtonAction::SoundVolume => "Sound volume".into(),
             ButtonAction::ScreenOff => "Screen off".into(),
             ButtonAction::PowerOff => "Power off".into(),
+            ButtonAction::Scene(s) => format!("Clawd: {}", s.label()),
             ButtonAction::Media(m) => m.label().into(),
             ButtonAction::Chord(c) => c.label(style),
         }
@@ -641,7 +700,7 @@ impl ButtonAction {
 
     /// The payload's `k1` / `k2` / `k3` value (`firmware/src/button_action.h`):
     /// a preset 0–11; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
-    /// a media key `0x20000 | usage`.
+    /// a media key `0x20000 | usage`; a scene `0x30000 | number`.
     pub fn code(self) -> u32 {
         match self {
             ButtonAction::None => 0,
@@ -656,6 +715,7 @@ impl ButtonAction {
             ButtonAction::SoundVolume => 9,
             ButtonAction::ScreenOff => 10,
             ButtonAction::PowerOff => 11,
+            ButtonAction::Scene(s) => SCENE_FLAG | u32::from(s.0),
             ButtonAction::Media(m) => CONSUMER_FLAG | u32::from(m.usage()),
             ButtonAction::Chord(c) => {
                 KEY_FLAG | if c.hold { HOLD_BIT } else { 0 } | u32::from(c.mods & 0x0F) << 8 | u32::from(c.usage)
@@ -695,6 +755,13 @@ mod tests {
         assert_eq!(chord(MOD_GUI | MOD_ALT, 0x0E, false).code(), 0x10C0E, "Win+Alt+K");
         assert_eq!(ButtonAction::Media(MediaKey::PlayPause).code(), 0x200CD);
         assert_eq!(ButtonAction::Media(MediaKey::VolumeUp).code(), 0x200E9);
+        assert_eq!(ButtonAction::Scene(Scene::RANDOM).code(), 0x30000);
+        assert_eq!(ButtonAction::parse("clawd motorbike", ButtonAction::None).code(), 0x3000B);
+        assert_eq!(ButtonAction::parse("clawd", ButtonAction::None), ButtonAction::Scene(Scene::RANDOM));
+        assert_eq!(ButtonAction::parse("clawd juggling", ButtonAction::Tab), ButtonAction::Tab);
+        let header = include_str!("../../../../firmware/src/button_action.h");
+        let count = header.split("#define BTN_SCENE_COUNT").nth(1).and_then(|r| r.split_whitespace().next()).unwrap();
+        assert_eq!(count.parse::<usize>().unwrap() + 1, SCENES.len(), "the firmware's scenes, and random");
         // Every key is inside the keyboard report's usage range (A..F24).
         assert!(KEYS.iter().all(|k| (0x04..=0x73).contains(&k.usage)));
         let mut usages: Vec<u8> = KEYS.iter().map(|k| k.usage).collect();
@@ -727,7 +794,9 @@ mod tests {
             chord(0, 0x73, false),
             chord(MOD_CTRL, 0x2D, false),
         ];
-        for a in all.into_iter().chain(MediaKey::ALL.map(ButtonAction::Media)) {
+        for a in
+            all.into_iter().chain(MediaKey::ALL.map(ButtonAction::Media)).chain(Scene::all().map(ButtonAction::Scene))
+        {
             assert_eq!(ButtonAction::parse(&a.as_str(), ButtonAction::None), a, "{}", a.as_str());
         }
         assert_eq!(chord(MOD_CTRL | MOD_SHIFT, 0x10, false).as_str(), "ctrl+shift+m");

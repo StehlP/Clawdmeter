@@ -400,7 +400,18 @@ a board capability, with no NVS override, desktop setting, or serial toggle.
 - PWR short press: runs its action (`k3`, default cycle brightness) and
   counts as engagement (waking the screensaver, face or calm dip). Hold to
   pair is unchanged.
-- Shows are earned rather than opened by a button or a tap.
+- A button set to one of Clawd's scenes (`BTN_KIND_SCENE`, the app's **Clawd**
+  drop-down) plays it through the `show` beat (`director_play`): he heads
+  straight out at 3×, walks on full size at 2.5×, plays the scene
+  (`play_scene_ms`, loop held 8 s), and leaves without the wave. It isn't an
+  earned show: it runs at every liveliness and leaves the show gate alone.
+  A random one is never the last scene again. Another press swaps the scene:
+  if he's already performing he runs off (`run-home`) and walks back on with
+  the new one; from the screensaver or a peek the face drops first. It waits
+  at most `play_pending_ms` (15 s). An alert drops it, and nothing plays while
+  one is up or in minimal mode. Without the full-size sprite he plays the act
+  in his seat, or jumps for joy when it doesn't fit there.
+- Other shows are earned rather than opened by a button or a tap.
 
 ## Tunables
 

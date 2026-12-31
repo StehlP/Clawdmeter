@@ -14,6 +14,8 @@ struct ClawdTuning {
     uint32_t show_after_ms;      // sustained activity level 3 that earns a show
     uint32_t show_cooldown_ms;   // at most one show per this long
     uint32_t show_scene_ms;      // how long the show holds its scene loop
+    uint32_t play_scene_ms;      // the same for a scene a button asked for
+    uint32_t play_pending_ms;    // that scene may wait this long for him to be free
     uint32_t quiet_ms;           // no hook events / engagement → screensaver
     uint32_t calm_min_ms;        // face rests this long (min..max, jittered)
     uint32_t calm_max_ms;        //   before dipping into a calm performance

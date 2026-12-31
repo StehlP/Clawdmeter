@@ -51,6 +51,13 @@ bool button_gestures_parse(const char* hex, int32_t out[6]);
 #define BTN_ACT_KEY_FLAG      0x10000
 #define BTN_ACT_CONSUMER_FLAG 0x20000
 #define BTN_ACT_HOLD_BIT      0x1000
+// One of Clawd's scenes, 0x30000 | its number (0 = a random one). Numbers are
+// kept in the app's config: never renumber, only add.
+#define BTN_ACT_SCENE_FLAG    0x30000
+#define BTN_SCENE_COUNT       17
+// The official animation of scene 1..BTN_SCENE_COUNT (clawd_anim); NULL for
+// any other number.
+const char* button_scene_name(int scene);
 // The keyboard report's usage range (ble.cpp HID_REPORT_MAP): A..F24.
 #define BTN_KEY_USAGE_MIN     0x04
 #define BTN_KEY_USAGE_MAX     0x73
@@ -75,6 +82,7 @@ enum ButtonKind {
     BTN_KIND_SOUND_VOLUME,
     BTN_KIND_SCREEN_OFF,
     BTN_KIND_POWER_OFF,
+    BTN_KIND_SCENE,        // Clawd plays `scene`
 };
 
 struct ButtonBinding {
@@ -82,6 +90,7 @@ struct ButtonBinding {
     uint8_t  key;          // HID keyboard usage
     uint8_t  modifiers;    // HID modifier byte
     uint16_t consumer;     // HID consumer usage
+    uint8_t  scene;        // 1..BTN_SCENE_COUNT, 0 = a random one
     bool     hold;         // keys stay down while the button is held
     bool     repeat;       // re-tapped while the button is held (volume)
 };

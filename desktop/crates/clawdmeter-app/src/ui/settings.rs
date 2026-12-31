@@ -13,7 +13,9 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use clawdmeter_core::autostart::{self, LaunchMode};
-use clawdmeter_core::buttons::{KeyChord, LabelStyle, MediaKey, Unmappable, MOD_ALT, MOD_CTRL, MOD_GUI, MOD_SHIFT};
+use clawdmeter_core::buttons::{
+    KeyChord, LabelStyle, MediaKey, Scene, Unmappable, MOD_ALT, MOD_CTRL, MOD_GUI, MOD_SHIFT,
+};
 use clawdmeter_core::config::{
     parse_rgb, AlertOn, AttentionAnim, Button, ButtonAction, ClockMode, ColorToken, ConfigFile, DeviceTheme,
     DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, ScreensaverAfter, TimeOfDay, LIVELINESS_MAX,
@@ -24,15 +26,16 @@ use clawdmeter_core::{Paths, Settings};
 use clawdmeter_flash::device::{self, FirmwareInfo};
 use clawdmeter_flash::diy;
 use gpui::{
-    canvas, div, img, point, prelude::*, px, relative, rgb, App, Bounds, Context, Entity, EventEmitter, FocusHandle,
-    KeyDownEvent, Modifiers, ModifiersChangedEvent, PathBuilder, PathPromptOptions, Pixels, SharedString, Window,
+    canvas, div, img, point, prelude::*, px, relative, rgb, App, Bounds, Context, Corner, Entity, EventEmitter,
+    FocusHandle, KeyDownEvent, Modifiers, ModifiersChangedEvent, PathBuilder, PathPromptOptions, Pixels, SharedString,
+    Window,
 };
 
 use super::theme::{Theme, FONT_DISPLAY, FONT_MONO, R_ITEM, R_M, R_S};
 use super::update::UpdateView;
 use super::widgets::{
-    button, caption, card, checkbox, field, field_stacked, heading, icon, icon_button, notice, para, pill, segmented,
-    stepped_slider, subheading, toggle, update_pill, ButtonKind, Dots, Tone,
+    button, caption, card, checkbox, field, field_stacked, heading, icon, icon_button, menu_button, menu_row, notice,
+    para, pill, popover_menu, segmented, stepped_slider, subheading, toggle, update_pill, ButtonKind, Dots, Tone,
 };
 use super::{command, live_status, not_running_text, run_blocking, Navigate, REFRESH};
 use crate::boards::AutoSource;
@@ -135,6 +138,11 @@ pub struct SettingsView {
     button_open: Option<Button>,
     /// Which of its presses the editor sets.
     button_gesture: Gesture,
+    /// The editor's drop-down of Clawd's scenes is open.
+    scene_menu: bool,
+    scene_focus: FocusHandle,
+    /// The window's size at the last render, for the drop-down.
+    viewport: gpui::Size<gpui::Pixels>,
     /// Its shortcut recorder: the button listening for a key, the focus it
     /// listens with (and whether it had it at the last render), the
     /// modifiers held meanwhile, and why the last key couldn't be used.
@@ -216,6 +224,9 @@ impl SettingsView {
             time_focused: None,
             button_open: None,
             button_gesture: Gesture::Press,
+            scene_menu: false,
+            scene_focus: cx.focus_handle(),
+            viewport: gpui::Size::default(),
             recording: None,
             record_focus: cx.focus_handle(),
             record_focused: false,
@@ -238,6 +249,7 @@ impl SettingsView {
     pub fn show(&mut self, page: Page, embedded: bool, cx: &mut Context<Self>) {
         self.stop_recording();
         self.button_open = None;
+        self.scene_menu = false;
         self.visible = matches!(page, Page::Device | Page::Accounts | Page::Hooks | Page::Settings);
         if !self.visible {
             self.sync_appearance();
@@ -1624,8 +1636,8 @@ impl SettingsView {
     }
 
     /// A button's editor: keys, media keys, the board's own actions and a
-    /// recorded shortcut. Picking a choice closes it; a recorded shortcut
-    /// keeps it open for its modifiers and hold.
+    /// recorded shortcut. It stays open after a choice, so the button's other
+    /// presses can be set too; its keycap closes it.
     /// With `gestures`, it sets one of the button's three presses at a time.
     fn button_editor(&self, t: &Theme, b: Button, gestures: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let id = button_id(b);
@@ -1635,7 +1647,6 @@ impl SettingsView {
         let me = cx.entity().downgrade();
         let pick = Rc::new(move |a: ButtonAction, cx: &mut gpui::App| {
             let _ = me.update(cx, |v, cx| {
-                v.button_open = None;
                 v.save(|s, _| s.buttons.set(b, g, a));
                 cx.notify();
             });
@@ -1680,8 +1691,83 @@ impl SettingsView {
             .when(gestures, |d| d.child(self.gesture_tabs(t, b, cx)))
             .child(editor_section(t, "Keys", keys))
             .child(editor_section(t, "Media", media))
+            .child(editor_section(t, "Clawd", self.scene_picker(t, b, cx)))
             .child(editor_section(t, "Other", other))
             .child(editor_section(t, "Shortcut", self.shortcut_editor(t, b, cx)))
+    }
+
+    /// The drop-down of Clawd's scenes.
+    fn scene_picker(&self, t: &Theme, b: Button, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = button_id(b);
+        let g = self.button_gesture;
+        let chosen = match self.settings.buttons.get(b, g) {
+            ButtonAction::Scene(s) => Some(s),
+            _ => None,
+        };
+        let trigger = menu_button(
+            t,
+            SharedString::from(format!("{id}-scene")),
+            Some("sparkles"),
+            chosen.map_or("Play an animation", Scene::label),
+            ButtonKind::Small,
+            true,
+            cx.listener(|v, _, window, cx| {
+                v.stop_recording();
+                v.scene_menu = !v.scene_menu;
+                if v.scene_menu {
+                    window.focus(&v.scene_focus);
+                }
+                cx.notify();
+            }),
+        );
+        let mut col = div().flex().flex_col().items_start().child(trigger);
+        if self.scene_menu {
+            let rows: Vec<_> = Scene::all()
+                .map(|s| {
+                    let name = div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .w(px(14.))
+                                .flex_shrink_0()
+                                .when(chosen == Some(s), |d| d.child(icon("check", 14., t.text))),
+                        )
+                        .child(div().text_size(px(13.5)).text_color(t.text).child(s.label()));
+                    let hint = if s == Scene::RANDOM { "A new one each time" } else { "" };
+                    menu_row(
+                        t,
+                        format!("{id}-scene-{}", s.as_str()),
+                        name,
+                        hint,
+                        t.mute,
+                        cx.listener(move |v, _, _, cx| {
+                            v.scene_menu = false;
+                            v.save(|x, _| x.buttons.set(b, g, ButtonAction::Scene(s)));
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element()
+                })
+                .collect();
+            let me = cx.entity().downgrade();
+            col = col.children(popover_menu(
+                t,
+                &format!("{id}-scene-menu"),
+                &self.scene_focus,
+                self.viewport,
+                Corner::TopLeft,
+                rows,
+                move |_, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.scene_menu = false;
+                        cx.notify();
+                    });
+                },
+            ));
+        }
+        col
     }
 
     /// Which press of the button the editor sets, and what that means for it.
@@ -2622,6 +2708,7 @@ fn with_alpha(c: gpui::Rgba, a: f32) -> gpui::Hsla {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.viewport = window.viewport_size();
         self.hex_focused = self.hex_focus.is_focused(window);
         self.time_focused = TimeField::ALL.into_iter().find(|f| self.time_focus[f.index()].is_focused(window));
         // The recorder stops when it loses focus (e.g. the hex field takes it).
@@ -2658,6 +2745,7 @@ fn action_icon(a: ButtonAction) -> &'static str {
         ButtonAction::SoundVolume => "volume-2",
         ButtonAction::ScreenOff => "moon",
         ButtonAction::PowerOff => "power",
+        ButtonAction::Scene(_) => "sparkles",
         ButtonAction::Media(MediaKey::PlayPause) => "play",
         ButtonAction::Media(MediaKey::Previous) => "skip-back",
         ButtonAction::Media(MediaKey::Next) => "skip-forward",
@@ -2680,6 +2768,7 @@ fn action_hint(b: Button, a: ButtonAction, several: bool) -> &'static str {
         ButtonAction::SoundVolume => "Steps the chime's volume",
         ButtonAction::ScreenOff => "Until you touch it",
         ButtonAction::PowerOff => "After a countdown",
+        ButtonAction::Scene(_) => "Clawd plays it",
         ButtonAction::NextAccount if several => "Shows the next account",
         ButtonAction::NextAccount => "Needs two accounts",
         ButtonAction::Media(_) => "Media key",
@@ -3176,24 +3265,22 @@ mod tests {
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("pace_marker = on"));
         click(cx, "reset-time-2"); // Both
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("reset_time = both"));
-        // A keycap opens its editor; a choice saves and closes it.
+        // A keycap opens its editor; a choice saves and leaves it open.
         click(cx, "button-primary");
         click(cx, "button-primary-key-3"); // Enter
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("button_primary = enter"));
         // (Test frames keep every debug bound ever drawn: check the state.)
         let open = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.button_open);
-        assert_eq!(open(cx), None, "the editor closed");
+        assert_eq!(open(cx), Some(Button::Primary), "the editor stays open");
         click(cx, "button-secondary");
         click(cx, "button-secondary-nothing");
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("button_secondary = none"));
         click(cx, "button-pwr");
         click(cx, "button-pwr-media-4"); // Vol +
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("button_pwr = volume-up"));
-        click(cx, "button-pwr");
         click(cx, "button-pwr-brightness"); // its default
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("button_pwr = brightness"));
         // An open keycap closes again, and one editor is open at a time.
-        click(cx, "button-pwr");
         assert_eq!(open(cx), Some(Button::Pwr));
         click(cx, "button-pwr");
         assert_eq!(open(cx), None);
@@ -3451,6 +3538,66 @@ mod tests {
         let _ = std::fs::remove_dir_all(&paths.home);
     }
 
+    /// An icon left out of `ASSETS` draws as an empty space.
+    #[test]
+    fn every_action_has_its_icon() {
+        for a in Button::ALL
+            .into_iter()
+            .flat_map(|b| Gesture::ALL.map(|g| b.default_action(g)))
+            .chain(ButtonAction::KEYS)
+            .chain(MediaKey::ALL.map(ButtonAction::Media))
+            .chain([
+                ButtonAction::NextAccount,
+                ButtonAction::Sounds,
+                ButtonAction::SoundVolume,
+                ButtonAction::ScreenOff,
+                ButtonAction::PowerOff,
+                ButtonAction::Scene(Scene::RANDOM),
+                ButtonAction::None,
+            ])
+        {
+            let icon = action_icon(a);
+            assert!(crate::ui::Assets::get(&format!("icons/{icon}.svg")).is_some(), "{a:?}: {icon}");
+        }
+    }
+
+    /// The drop-down of Clawd's scenes sets the open press, and closes on a
+    /// choice, on Escape and with the page.
+    #[gpui::test]
+    fn a_button_plays_a_scene(cx: &mut TestAppContext) {
+        let paths = home("scene");
+        let p = paths.clone();
+        let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
+        cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
+        let config = || std::fs::read_to_string(&paths.config_file).unwrap();
+        let open = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (v.button_open, v.scene_menu));
+        click(cx, "button-primary");
+        click(cx, "button-primary-gesture-1");
+        click(cx, "button-primary-scene");
+        assert_eq!(open(cx), (Some(Button::Primary), true));
+        click(cx, "button-primary-scene-dance");
+        assert!(config().contains("button_primary_double = clawd dance\n"), "{}", config());
+        assert_eq!(open(cx), (Some(Button::Primary), false), "the editor stays, the menu goes");
+        click(cx, "button-primary-scene");
+        cx.simulate_keystrokes("escape");
+        assert_eq!(open(cx), (Some(Button::Primary), false));
+        click(cx, "button-primary-scene");
+        click(cx, "button-primary-scene-random");
+        assert!(config().contains("button_primary_double = clawd random\n"), "{}", config());
+        click(cx, "button-primary-scene");
+        view.update(cx, |v, cx| v.show(Page::Settings, false, cx));
+        assert_eq!(open(cx), (None, false));
+        // A window too short for the whole menu keeps it inside.
+        view.update(cx, |v, cx| v.show(Page::Device, false, cx));
+        click(cx, "button-primary");
+        click(cx, "button-primary-scene");
+        cx.simulate_resize(gpui::size(px(880.), px(400.)));
+        cx.run_until_parked();
+        let menu = cx.debug_bounds("button-primary-scene-menu").unwrap();
+        assert!(menu.size.height <= px(384.), "{menu:?}");
+        let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
     /// Each button's double press and long press have their own action; PWR's
     /// only on a board that switches itself off.
     #[gpui::test]
@@ -3470,11 +3617,14 @@ mod tests {
                 click(cx, "button-pwr-sounds");
                 assert!(config().contains("button_pwr_hold = sounds\n"), "{}", config());
                 assert!(!config().contains("button_pwr = "), "the press is left alone: {}", config());
-                click(cx, "button-pwr");
-                view.read_with(cx, |v, _| assert_eq!(v.button_gesture, Gesture::Press, "opens on the press"));
-                click(cx, "button-pwr-gesture-2");
+                view.read_with(cx, |v, _| {
+                    assert_eq!((v.button_open, v.button_gesture), (Some(Button::Pwr), Gesture::Hold), "nothing moved");
+                });
                 click(cx, "button-pwr-power-off");
                 assert!(config().contains("button_pwr_hold = power-off\n"), "{}", config());
+                click(cx, "button-pwr");
+                click(cx, "button-pwr");
+                view.read_with(cx, |v, _| assert_eq!(v.button_gesture, Gesture::Press, "opens on the press"));
             }
             click(cx, "button-primary");
             click(cx, "button-primary-gesture-1");
@@ -3525,7 +3675,7 @@ mod tests {
         let paths = home("record");
         let p = paths.clone();
         let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
-        cx.simulate_resize(gpui::size(px(2400.), px(1600.)));
+        cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
         let config = || std::fs::read_to_string(&paths.config_file).unwrap();
         // Which editor is open and which button listens (test frames keep
         // every debug bound ever drawn, so gone elements still have one).
@@ -3570,11 +3720,10 @@ mod tests {
         click(cx, "button-primary");
         click(cx, "button-primary-record");
         click(cx, "button-primary-media-0");
-        assert_eq!(state(cx), (None, None));
+        assert_eq!(state(cx), (Some(Button::Primary), None));
         cx.simulate_keystrokes("b");
         assert!(config().contains("button_primary = play-pause"), "{}", config());
         // So does another setting, or another keycap.
-        click(cx, "button-primary");
         click(cx, "button-primary-record");
         click(cx, "pace-marker");
         assert_eq!(state(cx), (Some(Button::Primary), None));

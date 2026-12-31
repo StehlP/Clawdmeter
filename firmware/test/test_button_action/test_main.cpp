@@ -2,6 +2,7 @@
 //   pio test -d firmware -e native -f test_button_action
 #include <unity.h>
 #include "button_action.h"
+#include "clawd_anim.h"
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -31,6 +32,15 @@ static void test_presets(void) {
     TEST_ASSERT_EQUAL(BTN_KIND_SOUND_VOLUME, button_action_decode(9).kind);
     TEST_ASSERT_EQUAL(BTN_KIND_SCREEN_OFF, button_action_decode(10).kind);
     TEST_ASSERT_EQUAL(BTN_KIND_POWER_OFF, button_action_decode(11).kind);
+    // Clawd's scenes: 0 is a random one, and each has its animation.
+    TEST_ASSERT_EQUAL(BTN_KIND_SCENE, button_action_decode(0x30000).kind);
+    TEST_ASSERT_EQUAL_UINT8(0, button_action_decode(0x30000).scene);
+    TEST_ASSERT_EQUAL_UINT8(11, button_action_decode(0x3000B).scene);
+    TEST_ASSERT_FALSE(button_action_valid(0x30000 | (BTN_SCENE_COUNT + 1)));
+    TEST_ASSERT_FALSE(button_action_valid(0x30100));
+    TEST_ASSERT_EQUAL_INT(clawd_anim_count(), BTN_SCENE_COUNT);
+    for (int n = 1; n <= BTN_SCENE_COUNT; n++)
+        TEST_ASSERT_NOT_NULL_MESSAGE(clawd_anim(button_scene_name(n)), button_scene_name(n));
 }
 
 static void test_chords(void) {
@@ -66,7 +76,8 @@ static void test_invalid(void) {
         0x10000 | 0x2000 | 0x04,       // a bit outside the fields
         0x20000,                       // consumer usage 0
         0x20000 | 0x400,               // past the consumer range
-        0x30000 | 0x04,                // both kinds
+        0x30000 | 0x12,                // past Clawd's scenes
+        0x30000 | 0x204,               // both key kinds
         0x40000,
     };
     for (int32_t v : bad) {

@@ -580,12 +580,15 @@ static void button_run_press(ButtonSlot slot, ButtonRun* r, int32_t action, bool
     case BTN_KIND_SOUND_VOLUME: {
         const bool was_off = !sounds_on();
         // The first press after "off" brings the sounds back as they were.
-        sounds_set_volume(was_off ? sounds_volume() : level_step_down(sounds_volume()), true);
+        sounds_set_volume(was_off ? sounds_volume() : level_step_up(sounds_volume()), true);
         if (was_off) ble_send_mute(false);
         popup_volume();
         sounds_preview();
         break;
     }
+    case BTN_KIND_SCENE:
+        director_play(b.scene);
+        break;
     case BTN_KIND_SCREEN_OFF:
         device_console().println("Button: panel dark until a touch");
         popup_hide();

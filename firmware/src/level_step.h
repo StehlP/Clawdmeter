@@ -9,11 +9,6 @@
 // The next step up in tens: 10, 20 … 100, then 10 again.
 inline int level_step_up(int pct) { return pct >= 100 ? LEVEL_STEP : (pct / LEVEL_STEP + 1) * LEVEL_STEP; }
 
-// The next step down in tens: 100, 90 … 10, then 100 again.
-inline int level_step_down(int pct) {
-    return pct <= LEVEL_STEP ? 100 : ((pct + LEVEL_STEP - 1) / LEVEL_STEP - 1) * LEVEL_STEP;
-}
-
 inline int level_clamp(int pct, int min) { return pct < min ? min : pct > 100 ? 100 : pct; }
 
 // How far below the board's own level (100 %) a volume plays: about half as

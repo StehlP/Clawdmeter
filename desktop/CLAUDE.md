@@ -262,7 +262,7 @@ is faked behind `FlashHardware`.
   `button_pwr` (default `brightness`): `none`, `space`, `shift-tab`, `tab`,
   `enter`, `escape`, `brightness`, `sounds` (code 8: the board's sounds on or
   off; it sends `{"mute":…}`, `DeviceEvent::Muted`, and `take_desktop_chime`
-  follows), `sound-volume` (code 9), `screen-off` (code 10), `next-account` (code 7: the board sends
+  follows), `sound-volume` (code 9), `screen-off` (code 10), `clawd <scene>` (`Scene`: `random`, `dance`, …, code `0x30000 | number`; the numbers match the firmware's `button_scene_name` and never change), `next-account` (code 7: the board sends
   `{"next":true}` on TX, `DeviceEvent::NextAccount`; the daemon reads the
   config, saves `Engine::next_device_account` (the next of the drop-down's
   choices, most recent first, passing over an unreadable account and one

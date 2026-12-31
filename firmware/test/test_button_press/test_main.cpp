@@ -108,9 +108,6 @@ static void test_levels(void) {
     TEST_ASSERT_EQUAL_INT(10, level_step_up(5));
     TEST_ASSERT_EQUAL_INT(80, level_step_up(73));
     TEST_ASSERT_EQUAL_INT(10, level_step_up(100));
-    TEST_ASSERT_EQUAL_INT(90, level_step_down(100));
-    TEST_ASSERT_EQUAL_INT(70, level_step_down(73));
-    TEST_ASSERT_EQUAL_INT(100, level_step_down(10));
     // Full is the level the board was tuned to; lower only ever gets quieter.
     TEST_ASSERT_EQUAL_INT(77, volume_codec(77, 100));
     for (int p = 20; p <= 100; p += 10) TEST_ASSERT_TRUE(volume_codec(77, p) > volume_codec(77, p - 10));

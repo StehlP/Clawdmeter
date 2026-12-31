@@ -113,6 +113,8 @@ const ASSETS: &[(&str, &[u8])] = bundled![
         "power",
         "x",
         "minus",
+        "moon",
+        "sparkles",
         "square",
         "copy",
         "chevron-right",

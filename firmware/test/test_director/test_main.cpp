@@ -2,6 +2,8 @@
 // whatever the situation does, there is never more than one Clawd on screen
 // (corner sprite, full-size sprite, performer, face).
 //   pio test -d firmware -e native -f test_director
+#include "button_action.h"
+#include "clawd_anim.h"
 #include <unity.h>
 #include "fake_world.h"
 #include "../../src/clawd_director.cpp"
@@ -144,8 +146,8 @@ static void fuzz(uint32_t seed, uint32_t total_ms, bool has_big) {
         case 11:         (void)director_button(true); continue;
         case 12:         world.meters_live = fz_next() % 4 != 0; continue;
         case 13: {
-            static const char* const BEATS[] = { "show", "screensaver", "lurk", "peek", "joy", "home" };
-            director_debug(BEATS[fz_next() % 6]);
+            static const char* const BEATS[] = { "show", "screensaver", "lurk", "peek", "joy", "home", "play", "play 11" };
+            director_debug(BEATS[fz_next() % 8]);
             continue;
         }
         case 14:         director_set_liveliness((int)fz_range(1, 5)); continue;
@@ -243,6 +245,48 @@ static void test_relayout_keeps_no_nonsense_still(void) {
     director_relayout();
     TEST_ASSERT_TRUE(fake_corner_autonomy());
 }
+
+extern int fake_scene;
+
+// A button's scene: at any liveliness, and a second press swaps it.
+static void play(bool has_big) {
+    world.has_big = has_big;
+    fresh_director();
+    director_set_liveliness(1);
+    fake_scene = -1;
+    TEST_ASSERT_TRUE(director_play(11));
+    run_for(6000);
+    director_set_liveliness(1);          // every payload carries it
+    if (has_big) {
+        TEST_ASSERT_EQUAL_INT(clawd_anim_index("racing car"), fake_scene);
+        TEST_ASSERT_EQUAL_STRING("show", director_beat_name());
+        TEST_ASSERT_TRUE(director_play(7));
+        run_for(12 * 1000);
+        TEST_ASSERT_EQUAL_INT(clawd_anim_index("dancing"), fake_scene);
+    }
+    run_for(40 * 1000);
+    assert_one_clawd();
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    TEST_ASSERT_TRUE(fake_corner_seated_still());
+    // An alert comes first.
+    director_alert("needs you");
+    TEST_ASSERT_FALSE(director_play(7));
+    director_alert_clear();
+    run_for(20 * 1000);
+    // From the screensaver too.
+    director_set_liveliness(CLAWD_LIVELINESS_DEFAULT);
+    TEST_ASSERT_TRUE(director_debug("screensaver"));
+    run_for(8000);
+    fake_scene = -1;
+    TEST_ASSERT_TRUE(director_play(0));
+    run_for(60 * 1000);
+    assert_one_clawd();
+    TEST_ASSERT_TRUE(!has_big || fake_scene >= 0);
+    TEST_ASSERT_FALSE(director_play(BTN_SCENE_COUNT + 1));
+    world.has_big = true;
+}
+static void test_a_button_plays_a_scene(void) { play(true); }
+static void test_a_button_plays_a_scene_without_full_size_sprite(void) { play(false); }
 
 // Turning the slider down mid-show ends the show gracefully.
 static void test_no_nonsense_ends_a_running_show(void) {
@@ -444,6 +488,8 @@ static void test_fuzz_one_clawd_at_every_attention_animation(void) {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_screensaver_calm_dip_keeps_one_clawd);
+    RUN_TEST(test_a_button_plays_a_scene);
+    RUN_TEST(test_a_button_plays_a_scene_without_full_size_sprite);
     RUN_TEST(test_fuzz_one_clawd_with_full_size_sprite);
     RUN_TEST(test_fuzz_one_clawd_without_full_size_sprite);
     RUN_TEST(test_no_nonsense_sits_still_through_everything_but_taps);

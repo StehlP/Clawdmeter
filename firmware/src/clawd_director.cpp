@@ -1,6 +1,7 @@
 #include "clawd_director.h"
 #include "clawd_policy.h"
 #include "clawd_anim.h"
+#include "button_action.h"
 #include "mascot.h"
 #include "performer.h"
 #include "face.h"
@@ -72,6 +73,12 @@ static uint32_t    joy_at = 0;
 static bool        minimal = false;
 static ClawdRng    rng;
 
+// A scene a button asked for (director_play)
+static const char* play_name = NULL;          // the scene
+static bool        play_pending = false;      // it waits for him to be free
+static uint32_t    play_at = 0;
+static bool        playing = false;           // B_SHOW is that scene, not an earned show
+
 // A tap on the meters (the aquarium)
 static int         peek_x = 0;                // where the peek's tap landed
 static uint32_t    peek_up_at = 0;            // the peek's face started rising
@@ -84,6 +91,7 @@ static void go(Beat b) {
                                  BEAT_NAMES[beat], BEAT_NAMES[b]);
     beat = b;
     step = 0;
+    playing = false;
     wait_until = now_ms();
     mascot_autonomy(b == B_HOME && !minimal && clawd_tuning().idle_acts);
 }
@@ -112,11 +120,27 @@ static void perform_enter(uint16_t speed_pct) {
     performing = true;
 }
 
+// The scene a button asked for, from `at`: 0 = he's on the meters, 2 = he's
+// already out of sight.
+static void play_start(uint8_t at) {
+    react_anim = NULL;
+    play_pending = false;
+    go(B_SHOW);
+    playing = true;
+    step = at;
+}
+
+static bool play_due(uint32_t now) {
+    if (play_pending && (uint32_t)(now - play_at) > clawd_tuning().play_pending_ms) play_pending = false;
+    return play_pending;
+}
+
 // Back on the meters after a transition: attention takes over if it's
 // waiting; an alert that ended mid-transition with nobody around puts the
 // screensaver back; otherwise he walks back to his seat from the left.
 static void arrive_meters(void) {
     if (attention_on) { go(B_ATTENTION); return; }
+    if (play_due(now_ms()) && performer_available()) { play_start(2); return; }
     if (resume_screensaver) {
         resume_screensaver = false;
         if (!minimal && ui_meters_live()) { go(B_SCREENSAVER); return; }
@@ -180,6 +204,7 @@ static void end_attention(AttnEnd how) {
 }
 
 void director_alert(const char* message) {
+    play_pending = false;                     // an alert outranks it
     if (!attention_on) {
         // Remember what it interrupts, so it can return there. A new alert
         // while the last one is still leaving for the screensaver inherits
@@ -285,6 +310,31 @@ bool director_button(bool main_button) {
     return false;
 }
 
+bool director_play(int scene) {
+    if (minimal || attention_on || scene < 0 || scene > BTN_SCENE_COUNT) return false;
+    engage();
+    resume_screensaver = false;
+    if (scene == 0) {
+        const char* names[BTN_SCENE_COUNT];
+        for (int i = 0; i < BTN_SCENE_COUNT; i++) names[i] = button_scene_name(i + 1);
+        scene = clawd_pick_no_repeat(names, BTN_SCENE_COUNT, play_name, &rng) + 1;
+    }
+    play_name = button_scene_name(scene);
+    device_console().printf("[%lu] director: play %s\n", (unsigned long)now_ms(), play_name);
+    if (beat == B_HOME || beat == B_CORNER || (beat == B_SHOW && !performing && step > 2)) {
+        play_start(0);
+        return true;
+    }
+    if (beat == B_SHOW && !performing) {      // on his way out for a scene: this one instead
+        playing = true;
+        return true;
+    }
+    play_pending = true;
+    play_at = now_ms();
+    to_meters(false);
+    return true;
+}
+
 void director_set_attn_anim(int seconds) {
     clawd_set_attn_anim(seconds);             // a running alert follows it on the next tick
 }
@@ -293,7 +343,7 @@ static void apply_tuning(void) {
     const ClawdTuning& t = clawd_tuning();
     if (!t.reactions) { react_anim = NULL; joy_pending = false; }
     if (!t.screensaver) resume_screensaver = false;
-    if ((beat == B_SHOW && !t.shows) || (beat == B_SCREENSAVER && !t.screensaver) || (beat == B_PEEK && !t.peek))
+    if ((beat == B_SHOW && !playing && !t.shows) || (beat == B_SCREENSAVER && !t.screensaver) || (beat == B_PEEK && !t.peek))
         to_meters(false);
     mascot_autonomy(beat == B_HOME && !minimal && t.idle_acts);
 }
@@ -376,6 +426,7 @@ void director_on_payload(const UsageData* d, const SignalsUpdate* sig) {
 // corner Clawd in his seat (or holding an alert that's still up).
 static void reset_actors(bool on) {
     minimal = on;
+    play_pending = playing = false;
     react_anim = NULL;                        // a queued corner reaction is moot now
     resume_screensaver = false;
     face_hide_now();
@@ -430,7 +481,27 @@ const char* director_beat_name(void) { return BEAT_NAMES[beat]; }
 // the show's group: he dances, or jumps for joy when usage really burns.
 static const char* corner_show_act(int group) { return group >= 3 ? "jumping happy" : "dancing"; }
 
+// Boards without the full-size sprite play what fits in the seat.
+static const char* corner_play_act(const char* name) {
+    static const char* const FITS[] = { "waving", "jumping", "jumping happy", "pointing", "dancing" };
+    for (const char* f : FITS)
+        if (strcmp(f, name) == 0) return f;
+    return "jumping happy";
+}
+
 static void run_show(uint32_t now) {
+    if (step == 0 && playing) {
+        // You asked: no pointing first, he's off at once.
+        if (performer_available()) {
+            mascot_leave(300);
+            step = 2;
+        } else if (mascot_act(corner_play_act(play_name), 2)) {
+            next_step();
+        } else if (!mascot_acting()) {
+            mascot_hurry_home();              // out of his seat: back for it
+        }
+        return;
+    }
     if (step == 0) {
         // Noticing: he points at the bar first. If he's mid-act, let it
         // finish; if he's already up and about (a lurk trip), he heads
@@ -447,6 +518,7 @@ static void run_show(uint32_t now) {
     // The trigger lifted the live group to Heavy; read the usage-only base
     // group (floored at Active) so the whole repertoire shows up.
     const int g = clawd_show_group(usage_rate_base_group());
+    if (!performer_available() && playing) { go(B_HOME); return; }
     if (!performer_available()) {
         switch (step) {
         case 1:  mascot_act(corner_show_act(g), 2); next_step(); break;
@@ -462,10 +534,16 @@ static void run_show(uint32_t now) {
         break;
     case 2:  // gone: he walks back on, full size, in front of the meters
         if (!mascot_away()) return;
-        perform_enter(150);
+        perform_enter(playing ? 250 : 150);
         next_step();
         break;
     case 3:
+        if (playing) {
+            performer_perform(clawd_anim_index(play_name), t.play_scene_ms);
+            step = 5;                 // then off: no wave
+            wait_until = now;
+            break;
+        }
         performer_perform_group(g, t.show_scene_ms, false);
         next_step();
         break;
@@ -685,6 +763,7 @@ static void run_corner(uint32_t now) {
 static void run_home(uint32_t now) {
     if (minimal) return;
     if (idle_is_asleep()) return;                 // nobody's looking
+    if (play_due(now)) { play_start(0); return; }
     if (joy_pending) {
         if ((uint32_t)(now - joy_at) > clawd_tuning().joy_pending_ms) joy_pending = false;
         else if (mascot_act("jumping happy", 2)) { joy_pending = false; go(B_CORNER); return; }
@@ -741,6 +820,7 @@ bool director_debug(const char* name) {
         tap_home(x);
         return beat == B_PEEK;
     }
+    if (strncmp(name, "play", 4) == 0) return director_play(name[4] == ' ' ? atoi(name + 5) : 0);   // `clawd play <n>`
     if (strcmp(name, "lurk") == 0) {      // a lurk trip now (to QA cutting it short)
         if (beat != B_HOME) return false;
         return mascot_lurk();

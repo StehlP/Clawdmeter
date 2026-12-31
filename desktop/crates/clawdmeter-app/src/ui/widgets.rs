@@ -107,6 +107,9 @@ pub fn popover_menu(
                 .flex()
                 .flex_col()
                 .min_w(px(260.))
+                // A long menu scrolls instead of running past the window.
+                .max_h(viewport.height - px(16.))
+                .overflow_y_scroll()
                 .p(px(4.))
                 .rounded(px(R_M))
                 .border_1()
@@ -142,6 +145,7 @@ pub fn menu_row(
         .justify_between()
         .gap(px(24.))
         .h(px(34.))
+        .flex_shrink_0()
         .px(px(10.))
         .rounded(px(R_S))
         .cursor_pointer()

@@ -9,6 +9,8 @@ static const uint32_t MIN = 60UL * SEC;
 void clawd_tuning_defaults(ClawdTuning* t) {
     t->show_after_ms    = 5 * MIN;
     t->show_cooldown_ms = 15 * MIN;
+    t->play_scene_ms    = 8 * SEC;
+    t->play_pending_ms  = 15 * SEC;
     t->show_scene_ms    = 16 * SEC;    // + walk-in / outro ≈ the ~20 s show
     t->quiet_ms         = 10 * MIN;
     t->calm_min_ms      = 3 * MIN;
@@ -40,6 +42,7 @@ void clawd_tuning_fast(ClawdTuning* t) {
     clawd_tuning_defaults(t);
     t->show_after_ms    = 8 * SEC;
     t->show_cooldown_ms = 60 * SEC;
+    t->play_scene_ms    = 4 * SEC;
     t->show_scene_ms    = 6 * SEC;
     t->quiet_ms         = 15 * SEC;
     t->calm_min_ms      = 8 * SEC;

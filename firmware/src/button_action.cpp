@@ -16,6 +16,15 @@ bool button_gestures_parse(const char* hex, int32_t out[6]) {
     return true;
 }
 
+static const char* const SCENES[BTN_SCENE_COUNT] = {
+    "crab walking", "walking", "waving", "jumping", "jumping happy", "pointing", "dancing", "laptop", "cloud",
+    "magnifier", "racing car", "trumpet", "basketball", "skateboard", "soccer", "sailing scene", "lurking",
+};
+
+const char* button_scene_name(int scene) {
+    return scene >= 1 && scene <= BTN_SCENE_COUNT ? SCENES[scene - 1] : NULL;
+}
+
 bool button_action_valid(int32_t v) {
     if (v >= 0 && v < BTN_ACT_PRESET_COUNT) return true;
     if ((v & ~0x1FFF) == BTN_ACT_KEY_FLAG) {
@@ -26,6 +35,7 @@ bool button_action_valid(int32_t v) {
         const int usage = v & 0xFFF;
         return usage >= 1 && usage <= BTN_CONSUMER_MAX;
     }
+    if ((v & ~0xFF) == BTN_ACT_SCENE_FLAG) return (v & 0xFF) <= BTN_SCENE_COUNT;
     return false;
 }
 
@@ -59,6 +69,11 @@ ButtonBinding button_action_decode(int32_t v) {
         case BTN_ACT_SCREEN_OFF:   b.kind = BTN_KIND_SCREEN_OFF; return b;
         case BTN_ACT_POWER_OFF:    b.kind = BTN_KIND_POWER_OFF; return b;
         default: break;
+    }
+    if ((v & ~0xFF) == BTN_ACT_SCENE_FLAG) {   // before the key flag: it has that bit too
+        b.kind = BTN_KIND_SCENE;
+        b.scene = (uint8_t)(v & 0xFF);
+        return b;
     }
     if (v & BTN_ACT_KEY_FLAG) {
         return key((uint8_t)(v & 0xFF), (uint8_t)((v >> 8) & 0x0F), (v & BTN_ACT_HOLD_BIT) != 0);

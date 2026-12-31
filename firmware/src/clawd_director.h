@@ -53,6 +53,12 @@ bool director_button(bool main_button);
 // Apply a liveliness level (clawd_policy.h) now: the tuning changes, and
 // what the new level rules out (a show, the screensaver, idle acts, a
 // pending reaction) stops.
+// A button's scene (BTN_KIND_SCENE): he leaves his seat, plays it full size
+// and comes back. scene as in button_scene_name, 0 = a random one, never the
+// same twice running. During another scene or the screensaver he wraps that
+// up first. False when nothing will play: an alert is up, or minimal mode.
+bool director_play(int scene);
+
 void director_set_liveliness(int level);
 // The screensaver's quiet time in minutes (0 = never); a screensaver it
 // rules out goes home at once.
@@ -73,7 +79,7 @@ const char*  director_beat_name(void);
 
 // QA hook for the `clawd <beat>` serial command: start a beat now so it can
 // be captured with `screenshot` on hardware. beat = show | screensaver |
-// attention | joy | lurk | peek [x] | home. Returns false for an unknown
+// attention | joy | lurk | peek [x] | play [n] | home. Returns false for an unknown
 // name, or for show / screensaver / lurk / peek while another beat is still
 // running (lurk also needs the full-size sprite, i.e. PSRAM). `peek` is a tap
 // on the meters at x (default: three quarters across).

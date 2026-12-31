@@ -196,7 +196,8 @@ void performer_walk_home(uint16_t spd) {
 }
 void performer_walk_off(int, uint16_t spd) { p_state = P_WALK_OUT; p_until = now() + scaled(2000, spd); }
 void performer_run_off(int side, uint16_t from, uint16_t, uint32_t) { performer_walk_off(side, from); }
-void performer_perform(int, uint32_t loop_ms) { p_state = P_SCENE; p_until = now() + loop_ms + 2000; }
+int fake_scene = -1;   // the last clawd_anim index performed
+void performer_perform(int idx, uint32_t loop_ms) { fake_scene = idx; p_state = P_SCENE; p_until = now() + loop_ms + 2000; }
 void performer_perform_group(int, uint32_t loop_ms, bool) { performer_perform(0, loop_ms); }
 void performer_release(void) { if (p_state != P_OFF) p_state = P_STAND; }
 bool performer_busy(void) { return p_state == P_WALK_IN || p_state == P_WALK_OUT || p_state == P_SCENE; }
