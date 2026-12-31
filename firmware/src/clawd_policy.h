@@ -90,6 +90,10 @@ int      clawd_screensaver(void);
 void clawd_set_tap_face(bool on);
 bool clawd_tap_face(void);
 int  clawd_liveliness(void);
+// The hour (scenery.h): 1 = the evening, half as many acts of his own; 2 = the
+// night, none, and no shows. What you set off (a tap, a prompt, an alert) is
+// unchanged.
+void clawd_set_calm(int calm);
 
 // ─── Attention animation ─────────────────────────────────────────────────────
 // How long Clawd points and waves when Claude needs you, in seconds (the

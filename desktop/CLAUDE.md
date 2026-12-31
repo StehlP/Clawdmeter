@@ -239,7 +239,10 @@ is faked behind `FlashHardware`.
   not `t`, so the title stays "Usage"; a daylight-saving change before a
   reset goes as `so`/`wo`, the minutes the clock moves), `screensaver`
   (`off`/`2m`/`5m`/`10m`/`30m`, default `10m`, sent as `ss` minutes) and
-  `tap_face` (default on, sent as `pk`), both on the Device page,
+  `tap_face` (default on, sent as `pk`), both on the Device page (its
+  settings are grouped in tabs, `settings::DeviceTab`),
+  `greeting`, `evenings`, `night_sky`, `special_days` (default on) and
+  `season` (`auto` by default), sent together as `dc` (`config::Scenery`),
   `display_sleep` (`off`/`quiet`/`computer`, default off, sent as `ds` 0–2:
   when the device's panel goes dark on its own) with `quiet_from` and
   `quiet_to` (`HH:MM`, default `23:00` and `07:00`: the quiet hours, sent
@@ -508,7 +511,7 @@ runs or shows (bar the Accounts page's trial note).
   also queues `settings-changed` on `<state>/app-commands`; the tray (it
   takes the queue every 200 ms) forwards it as `Command::ReloadSettings`, so
   a device setting goes out within about a second. `Engine::next_write` sends
-  a changed `lv`/`aa`/`pm`/`rt`/`ss`/`pk`/`ds`/`ro`/`k1`–`k3`/`bg`/`th`/`fc`, new quiet hours or clock format (`tf`, off
+  a changed `lv`/`aa`/`pm`/`rt`/`ss`/`pk`/`dc`/`ds`/`ro`/`k1`–`k3`/`bg`/`th`/`fc`, new quiet hours or clock format (`tf`, off
   included) at once, unless the numbers are stale (then it waits for the
   next good poll).
   The 5 s re-read stays for hand edits and `--daemon` without a tray.

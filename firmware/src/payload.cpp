@@ -1,4 +1,5 @@
 #include "payload.h"
+#include "scenery.h"
 #include "button_action.h"
 #include "reset_time.h"
 #include <ArduinoJson.h>
@@ -150,6 +151,8 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     d.quiet_hours = quiet_hours_clamp(doc["qs"] | 0, doc["qe"] | 0);
     JsonVariant pk = doc["pk"];
     d.tap_face = pk.isNull() ? -1 : (int8_t)((pk | 1) ? 1 : 0);
+    JsonVariant dc = doc["dc"];
+    d.scenery = dc.isNull() ? -1 : (int16_t)scenery_clamp(dc | -1);
     JsonVariant ro = doc["ro"];
     d.rotation = -2;
     if (ro.is<int>()) {

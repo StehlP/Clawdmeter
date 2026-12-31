@@ -387,6 +387,81 @@ impl ResetTime {
     }
 }
 
+/// `season`: what falls or shines behind the device's clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Season {
+    /// Nothing.
+    Off,
+    /// The date's own, in the northern hemisphere (default).
+    #[default]
+    Auto,
+    /// Snow.
+    Winter,
+    /// Petals.
+    Spring,
+    /// A sun.
+    Summer,
+    /// Leaves.
+    Autumn,
+}
+
+impl Season {
+    /// Every option, in the order the Device page shows them and by `dc` code.
+    pub const ALL: [Season; 6] =
+        [Season::Off, Season::Auto, Season::Winter, Season::Spring, Season::Summer, Season::Autumn];
+
+    /// Parse a config value; anything unknown is `Auto`.
+    pub fn parse(v: &str) -> Self {
+        let v = v.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|s| s.as_str() == v).unwrap_or_default()
+    }
+
+    /// The config-file spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Season::Off => "off",
+            Season::Auto => "auto",
+            Season::Winter => "winter",
+            Season::Spring => "spring",
+            Season::Summer => "summer",
+            Season::Autumn => "autumn",
+        }
+    }
+}
+
+/// What the hour, the season and a few days of the year change on the device
+/// (`firmware/src/scenery.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scenery {
+    /// `greeting`: Clawd's good morning.
+    pub greeting: bool,
+    /// `evenings`: he softens and slows in the evening and at night.
+    pub evenings: bool,
+    /// `night_sky`: stars behind the clock.
+    pub night_sky: bool,
+    /// `special_days`: New Year, Halloween and Christmas.
+    pub special_days: bool,
+    /// `season`.
+    pub season: Season,
+}
+
+impl Default for Scenery {
+    fn default() -> Self {
+        Scenery { greeting: true, evenings: true, night_sky: true, special_days: true, season: Season::default() }
+    }
+}
+
+impl Scenery {
+    /// The payload's `dc`.
+    pub fn code(self) -> u8 {
+        u8::from(self.greeting)
+            | u8::from(self.evenings) << 1
+            | u8::from(self.night_sky) << 2
+            | u8::from(self.special_days) << 3
+            | (self.season as u8) << 4
+    }
+}
+
 /// A time of day to the minute, 24-hour, spelled `23:00` in the config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeOfDay(u16);
@@ -790,6 +865,8 @@ pub struct Settings {
     pub screensaver: ScreensaverAfter,
     /// A tap on the device's meters brings Clawd's face up (`pk`, default on).
     pub tap_face: bool,
+    /// What the hour, the season and the day change (`dc`, default all).
+    pub scenery: Scenery,
     /// When the device's panel goes dark on its own (`ds`, default off).
     pub display_sleep: DisplaySleep,
     /// When [`DisplaySleep::QuietHours`] keeps it dark (`qs`/`qe`).
@@ -1026,6 +1103,13 @@ impl Settings {
             reset_time: cfg.get("reset_time").map(ResetTime::parse).unwrap_or_default(),
             screensaver: cfg.get("screensaver").map(ScreensaverAfter::parse).unwrap_or_default(),
             tap_face: on_off(cfg.get("tap_face"), true),
+            scenery: Scenery {
+                greeting: on_off(cfg.get("greeting"), true),
+                evenings: on_off(cfg.get("evenings"), true),
+                night_sky: on_off(cfg.get("night_sky"), true),
+                special_days: on_off(cfg.get("special_days"), true),
+                season: cfg.get("season").map(Season::parse).unwrap_or_default(),
+            },
             display_sleep: cfg.get("display_sleep").map(DisplaySleep::parse).unwrap_or_default(),
             quiet_hours: {
                 let default = QuietHours::default();
@@ -1157,6 +1241,10 @@ impl Settings {
             ("desktop_chime", "", self.desktop_chime, current.desktop_chime),
             ("pace_marker", "", self.pace_marker, current.pace_marker),
             ("tap_face", "", self.tap_face, current.tap_face),
+            ("greeting", "", self.scenery.greeting, current.scenery.greeting),
+            ("evenings", "", self.scenery.evenings, current.scenery.evenings),
+            ("night_sky", "", self.scenery.night_sky, current.scenery.night_sky),
+            ("special_days", "", self.scenery.special_days, current.scenery.special_days),
             ("menu_bar_usage", "", self.menu_bar_usage, current.menu_bar_usage),
         ] {
             if now != was {
@@ -1215,6 +1303,9 @@ impl Settings {
         }
         if current.screensaver != self.screensaver {
             cfg.set("screensaver", self.screensaver.as_str());
+        }
+        if current.scenery.season != self.scenery.season {
+            cfg.set("season", self.scenery.season.as_str());
         }
         if current.reset_time != self.reset_time {
             cfg.set("reset_time", self.reset_time.as_str());
@@ -1923,6 +2014,26 @@ mod tests {
         s.tap_face = false;
         s.apply_to(&mut cfg, &paths());
         assert_eq!(cfg.get("tap_face"), Some("off"));
+    }
+
+    #[test]
+    fn scenery() {
+        assert_eq!(settings("").scenery.code(), 0x1F, "all of it by default (SCENERY_DEFAULT)");
+        let off = "greeting = off\nevenings = off\nnight_sky = off\nspecial_days = off\nseason = off\n";
+        assert_eq!(settings(off).scenery.code(), 0);
+        assert_eq!(settings("season = Autumn\ngreeting = off\n").scenery.code(), 0x5E);
+        assert_eq!(settings("season = monsoon\n").scenery.season, Season::Auto);
+        for (code, s) in Season::ALL.into_iter().enumerate() {
+            assert_eq!((s as usize, Season::parse(s.as_str())), (code, s));
+        }
+
+        let mut cfg = ConfigFile::parse("");
+        let mut s = Settings::from_config(&cfg, &paths(), None);
+        s.apply_to(&mut cfg, &paths());
+        assert!(cfg.get("season").is_none() && cfg.get("greeting").is_none(), "defaults stay out of the file");
+        s.scenery = Scenery { evenings: false, season: Season::Winter, ..s.scenery };
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!((cfg.get("evenings"), cfg.get("season"), cfg.get("night_sky")), (Some("off"), Some("winter"), None));
     }
 
     #[test]

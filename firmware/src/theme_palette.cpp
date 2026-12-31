@@ -57,8 +57,17 @@ static int clawd_pick = 0;
 int  theme_clawd_pick(void) { return clawd_pick; }
 void theme_clawd_pick_set(int pick) { clawd_pick = pick > 0 && pick < THEME_CLAWD_PICKS ? pick : 0; }
 
+static uint32_t clawd_mood = 0;
+
+bool theme_clawd_mood_set(uint32_t rgb) {
+    const uint32_t was = theme_hex(TH_CLAWD);
+    clawd_mood = rgb;
+    return theme_hex(TH_CLAWD) != was;
+}
+
 uint32_t theme_hex(ThemeColor c) {
     if (c == TH_CLAWD && clawd_pick) return CLAWD_PICKS[clawd_pick];
+    if (c == TH_CLAWD && clawd_mood && palette[TH_CLAWD] == THEME_DEFAULTS[TH_CLAWD]) return clawd_mood;
     return c < TH_COUNT ? palette[c] : 0;
 }
 

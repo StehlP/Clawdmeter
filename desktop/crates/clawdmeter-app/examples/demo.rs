@@ -12,6 +12,7 @@
 //!   [--advanced] [--session idle|week] [--buttons custom] [--edit primary|secondary|pwr] [--record]
 //!   [--firmware-skipped] [--codex week|5h|listed] [--resets N] [--fable PCT] [--week PCT]
 //!   [--account-menu] [--bluetooth on|same|newer|usb-only|old] [--width PX] [--height PX]
+//!   [--tab 0..4]
 //! ```
 //!
 //! `--board custom` attaches a fresh USB serial adapter. Add `--flash-to
@@ -50,6 +51,8 @@
 //! "Skip this update" does: no nudge on the Overview and no Flash badge,
 //! while the Device page still offers it.
 //!
+//! `--tab` opens a group of the Device page's settings, in the page's order.
+//!
 //! `--account-menu` opens the Overview's drop-down that picks the account
 //! the device shows (it needs two or more accounts, e.g. `--codex week`).
 //!
@@ -64,7 +67,7 @@ use clawdmeter_app::ipc::{self, FirmwareRecord, StatusSnapshot};
 use clawdmeter_app::ui::app::AppView;
 use clawdmeter_app::ui::flasher::{FlashHardware, FlasherView, Step as FlashStep};
 use clawdmeter_app::ui::overview::OverviewView;
-use clawdmeter_app::ui::settings::SettingsView;
+use clawdmeter_app::ui::settings::{DeviceTab, SettingsView};
 use clawdmeter_app::ui::setup::Step as SetupStep;
 use clawdmeter_app::Page;
 use clawdmeter_core::{unix_now, Paths};
@@ -441,6 +444,9 @@ fn main() {
         }
         if hooks_preview {
             settings.update(cx, |s, cx| s.review_hook_install(cx));
+        }
+        if let Some(n) = arg(&args, "--tab").and_then(|n| n.parse::<usize>().ok()) {
+            settings.update(cx, |s, cx| s.show_device_tab(DeviceTab::ALL[n], cx));
         }
         if let Some(b) = edit {
             settings.update(cx, |s, cx| s.edit_button(b, record, window, cx));

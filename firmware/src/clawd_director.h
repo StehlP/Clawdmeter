@@ -76,6 +76,13 @@ void director_set_tap_face(bool on);
 // 0 = off). The alert itself is unchanged.
 void director_set_attn_anim(int seconds);
 
+// The hour's calm (clawd_set_calm), applied now.
+void director_set_calm(int calm);
+// The words on the sign Clawd greets you with (scenery.h), NULL when he
+// doesn't: on your first sign of life of a morning, and at midnight on New
+// Year's Eve, after a jump for joy. A tap ends it; never at No-nonsense.
+const char* director_greeting(void);
+
 // Print every beat step with a timestamp (the sim turns it on with
 // SIM_TRACE=1 for walkthrough timings). Beat changes always print.
 void director_set_trace(bool on);
@@ -85,7 +92,7 @@ const char*  director_beat_name(void);
 
 // QA hook for the `clawd <beat>` serial command: start a beat now so it can
 // be captured with `screenshot` on hardware. beat = show | screensaver |
-// attention | joy | lurk | peek [x] | play [n] | home. Returns false for an unknown
+// attention | joy | greet | lurk | peek [x] | play [n] | home. Returns false for an unknown
 // name, or for show / screensaver / lurk / peek while another beat is still
 // running (lurk also needs the full-size sprite, i.e. PSRAM). `peek` is a tap
 // on the meters at x (default: three quarters across).

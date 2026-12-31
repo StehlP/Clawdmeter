@@ -705,6 +705,25 @@ this computer. The camera needs the printer's LAN Mode Liveview, and a board
 with PSRAM (the ESP32-S3 boards that have it); the others show the print
 only. An alert from Claude shows over either.
 
+## The hour, the season and the day
+
+Clawd follows the calendar. **Through the year**, in the Device page's
+**Clawd** tab, has a switch for each part:
+
+- **Morning greeting**: the first time you turn up between 6:00 and 11:00, he
+  holds up a "Good morning!" sign.
+- **Evenings and nights**: from 19:00 he softens in color and moves less;
+  from 22:00 to 6:00 he hardly moves. A color you chose for him stays.
+- **Night sky**: stars behind the clock screen from 22:00 to 6:00.
+- **Special days**: fireworks from 18:00 on 31 December to the end of 1
+  January, with a jump for joy and a "Happy" sign at midnight; a purple Clawd
+  at Halloween; snow and lights on 24 and 25 December.
+- **Season**: snow, petals, a sun or falling leaves behind the clock screen.
+  **Auto** follows the northern hemisphere's; pick one by hand to change it.
+
+The scenery stays on the clock screen, which a button set to **Next screen**
+opens. The board needs the app connected once to know the time.
+
 ## Settings and files
 
 On Linux and macOS, config and state live in `~/.config/clawdmeter/`.
@@ -728,6 +747,8 @@ seconds and preserves comments and unknown keys when saving.
 | `reset_time` | `countdown` | How the device's reset lines read: `countdown`, `time` (the time of the reset) or `both`. Set with **Reset time** on the Device page. |
 | `screensaver` | `10m` | How long the device sits quiet before Clawd's face covers the meters: `2m`, `5m`, `10m`, `30m`, or `off` for never. Set with **Screensaver** on the Device page. |
 | `tap_face` | `on` | `off` stops a tap on the meters from bringing Clawd's face up. Set with **Face on tap** on the Device page. |
+| `greeting`, `evenings`, `night_sky`, `special_days` | `on` | `off` stops Clawd's good morning, his softer evenings and nights, the stars behind the clock, or the New Year, Halloween and Christmas scenes. Set under **Through the year** on the Device page's Clawd tab. |
+| `season` | `auto` | What falls or shines behind the clock screen: `auto` (the date's own, northern hemisphere), `winter`, `spring`, `summer`, `autumn` or `off`. Set in the same place. |
 | `display_sleep` | `off` | When the device's panel goes dark on its own while plugged in: `quiet` through the quiet hours, `computer` while the Bluetooth link to the computer is down (it is asleep, off or out of range). Set with **Display sleep** on the Device page. |
 | `quiet_from`, `quiet_to` | `23:00`, `07:00` | The quiet hours of `display_sleep = quiet`, 24-hour `HH:MM` in this computer's time; they run past midnight when `quiet_to` is the earlier, and the same time for both means never. Set with the hour and minute fields under **Display sleep** on the Device page. |
 | `rotation` | unset | `auto` turns the picture with the board (its motion sensor; on the AMOLED 1.32, its BOOT button); `0`–`3` fixes it at that many quarter turns clockwise from upright. Unset: nothing is sent and the board keeps its own. A board that can't show the value ignores it. Set with **Display orientation** on the Device page. |

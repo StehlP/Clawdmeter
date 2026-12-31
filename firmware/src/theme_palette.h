@@ -47,6 +47,11 @@ uint32_t theme_hex(ThemeColor c);
 int  theme_clawd_pick(void);
 void theme_clawd_pick_set(int pick);      // out of range = 0
 
+// The hour's or the day's colour for him (scenery.h), 0 = none. Only over his
+// own orange: a colour chosen for him, with a button or a theme, stays.
+// True when what theme_hex(TH_CLAWD) gives changed.
+bool theme_clawd_mood_set(uint32_t rgb);
+
 // Replace the live palette; true when any colour changed.
 bool theme_palette_set(const uint32_t p[TH_COUNT]);
 

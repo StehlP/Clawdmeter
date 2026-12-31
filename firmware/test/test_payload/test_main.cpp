@@ -168,6 +168,7 @@ static void test_screensaver(void) {
     TEST_ASSERT_TRUE(payload_parse("{\"ok\":true}", &d, nullptr));
     TEST_ASSERT_EQUAL_INT(-1, d.screensaver);      // absent: keep the saved setting
     TEST_ASSERT_EQUAL_INT(-1, d.tap_face);
+    TEST_ASSERT_EQUAL_INT(-1, d.scenery);
     TEST_ASSERT_TRUE(payload_parse("{\"ss\":0}", &d, nullptr));
     TEST_ASSERT_EQUAL_INT(0, d.screensaver);       // never
     TEST_ASSERT_TRUE(payload_parse("{\"ss\":30}", &d, nullptr));
@@ -178,6 +179,10 @@ static void test_screensaver(void) {
     TEST_ASSERT_EQUAL_INT(0, d.tap_face);
     TEST_ASSERT_TRUE(payload_parse("{\"pk\":1}", &d, nullptr));
     TEST_ASSERT_EQUAL_INT(1, d.tap_face);
+    TEST_ASSERT_TRUE(payload_parse("{\"dc\":0}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(0, d.scenery);           // all off
+    TEST_ASSERT_TRUE(payload_parse("{\"dc\":47}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(47, d.scenery);
 }
 
 static void test_reset_time(void) {

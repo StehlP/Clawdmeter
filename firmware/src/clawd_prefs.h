@@ -34,6 +34,10 @@ void screensaver_set(int minutes);  // apply; saved only when it changes
 int  screensaver_get(void);
 void tap_face_set(bool on);         // apply; saved only when it changes
 bool tap_face_get(void);
+// What the hour, the season and the day change (payload `dc`, scenery.h).
+void scenery_opts_set(int opts);    // apply; saved only when it changes
+int  scenery_opts_get(void);
+void scenery_tick(void);            // follow the clock
 void page_clawd_set(bool on);      // Clawd on the other screens (pages.h), a button's; saved
 void display_sleep_set(DisplaySleepMode mode);  // apply; saved only when it changes
 DisplaySleepMode display_sleep_get(void);

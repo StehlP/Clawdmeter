@@ -71,6 +71,28 @@ static void test_new_clawd_recolours_only_his_body(void) {
 }
 
 // A button's colour lies over the palette's, and only over Clawd's.
+// The hour's colour gives way to one chosen for him.
+static void test_clawd_mood(void) {
+    theme_palette_set(THEME_DEFAULTS);
+    theme_clawd_pick_set(0);
+    TEST_ASSERT_TRUE(theme_clawd_mood_set(0x8f5140));
+    TEST_ASSERT_FALSE(theme_clawd_mood_set(0x8f5140));
+    TEST_ASSERT_EQUAL_HEX32(0x8f5140, theme_hex(TH_CLAWD));
+    TEST_ASSERT_EQUAL_HEX32(THEME_DEFAULTS[TH_ACCENT], theme_hex(TH_ACCENT));
+    theme_clawd_pick_set(1);
+    TEST_ASSERT_TRUE(theme_hex(TH_CLAWD) != 0x8f5140);
+    TEST_ASSERT_FALSE(theme_clawd_mood_set(0));
+    theme_clawd_mood_set(0x8f5140);
+    theme_clawd_pick_set(0);
+    uint32_t p[TH_COUNT];
+    memcpy(p, THEME_DEFAULTS, sizeof(p));
+    p[TH_CLAWD] = 0x336699;
+    theme_palette_set(p);
+    TEST_ASSERT_EQUAL_HEX32(0x336699, theme_hex(TH_CLAWD));
+    theme_palette_set(THEME_DEFAULTS);
+    TEST_ASSERT_TRUE(theme_clawd_mood_set(0));
+}
+
 static void test_clawd_pick(void) {
     theme_palette_set(THEME_DEFAULTS);
     theme_clawd_pick_set(0);
@@ -145,6 +167,7 @@ int main(void) {
     RUN_TEST(test_default_clawd_keeps_the_official_colours);
     RUN_TEST(test_sprites_follow_the_palette);
     RUN_TEST(test_new_clawd_recolours_only_his_body);
+    RUN_TEST(test_clawd_mood);
     RUN_TEST(test_clawd_pick);
     RUN_TEST(test_rgb565);
     RUN_TEST(test_mono_panel_prints_the_default_palette);

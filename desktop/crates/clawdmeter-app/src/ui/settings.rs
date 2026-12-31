@@ -18,7 +18,8 @@ use clawdmeter_core::buttons::{
 };
 use clawdmeter_core::config::{
     parse_rgb, AlertOn, AttentionAnim, Button, ButtonAction, ClockMode, ColorToken, ConfigFile, DeviceTheme,
-    DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, ScreensaverAfter, TimeOfDay, LIVELINESS_MAX,
+    DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, Scenery, ScreensaverAfter, Season, TimeOfDay,
+    LIVELINESS_MAX,
 };
 use clawdmeter_core::platform::{Appearance, AppearanceWatch};
 use clawdmeter_core::printer::PrinterConfig;
@@ -86,6 +87,42 @@ enum PollChoice {
     Every(u64),
 }
 
+/// A switch of [`Scenery`]: its id, name, help, whether it's on, and its field.
+type SceneryRow = (&'static str, &'static str, &'static str, bool, fn(&mut Scenery) -> &mut bool);
+
+/// The Device page's settings, a group at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeviceTab {
+    /// The clock, the meters, sleep, orientation and colours.
+    #[default]
+    Display,
+    /// What Clawd does, and what the hour and the season change.
+    Clawd,
+    /// The buttons and the chimes.
+    Controls,
+    /// The 3D printer.
+    Printer,
+    /// Updates and pairing.
+    Board,
+}
+
+impl DeviceTab {
+    /// In the order the page shows them.
+    pub const ALL: [DeviceTab; 5] =
+        [DeviceTab::Display, DeviceTab::Clawd, DeviceTab::Controls, DeviceTab::Printer, DeviceTab::Board];
+
+    /// Its name on the page.
+    pub fn label(self) -> &'static str {
+        match self {
+            DeviceTab::Display => "Display",
+            DeviceTab::Clawd => "Clawd",
+            DeviceTab::Controls => "Buttons & sound",
+            DeviceTab::Printer => "3D printer",
+            DeviceTab::Board => "Board",
+        }
+    }
+}
+
 /// The settings pages.
 pub struct SettingsView {
     paths: Paths,
@@ -114,6 +151,8 @@ pub struct SettingsView {
     /// the state dir.
     hook_exe: Option<PathBuf>,
     device: DeviceState,
+    /// The Device page's group of settings on screen; kept between visits.
+    device_tab: DeviceTab,
     /// Probe USB for a board (off in tests).
     usb: bool,
     autostart_on: bool,
@@ -220,6 +259,7 @@ impl SettingsView {
             launch_exe: clawdmeter_core::launch::stable_launch_path().ok(),
             hook_exe,
             device: DeviceState::default(),
+            device_tab: DeviceTab::default(),
             usb,
             autostart_on: false,
             autostart_stale: None,
@@ -282,6 +322,17 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Put a group of the Device page's settings on screen.
+    pub fn show_device_tab(&mut self, tab: DeviceTab, cx: &mut Context<Self>) {
+        self.stop_recording();
+        self.button_open = None;
+        self.scene_menu = false;
+        self.color_pick = None;
+        self.printer_draft = Default::default();
+        self.device_tab = tab;
+        cx.notify();
+    }
+
     /// Accounts whose hooks need installing or updating.
     pub fn pending_hooks(&self) -> usize {
         self.hooks.iter().filter(|h| h.status.needs_install()).count()
@@ -304,6 +355,7 @@ impl SettingsView {
     /// Open a button's editor on the Device page (`record`: listening for a
     /// shortcut).
     pub fn edit_button(&mut self, b: Button, record: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.device_tab = DeviceTab::Controls;
         self.button_open = Some(b);
         self.button_gesture = Gesture::Press;
         if record {
@@ -823,125 +875,140 @@ impl SettingsView {
             .child(div().pt(px(8.)).pb(px(10.)).child(card));
 
         let me = cx.entity().downgrade();
-        pane = pane.child(field(
+        let tab = self.device_tab;
+        pane = pane.child(div().flex().pb(px(4.)).child(segmented(
             t,
-            "Clock",
-            "Replaces the Usage title with a clock. Auto follows this computer's time format.",
-            segmented(
+            "device-tab",
+            &DeviceTab::ALL.map(|d| (d, d.label())),
+            &tab,
+            true,
+            move |d, _, cx| {
+                let _ = me.update(cx, |v, cx| v.show_device_tab(d, cx));
+            },
+        )));
+        if tab == DeviceTab::Display {
+            let me = cx.entity().downgrade();
+            pane = pane.child(field(
                 t,
-                "clock",
-                &[
-                    (ClockMode::Off, "Off"),
-                    (ClockMode::Auto, "Auto"),
-                    (ClockMode::H12, "12 h"),
-                    (ClockMode::H24, "24 h"),
-                ],
-                &self.settings.clock,
-                true,
-                move |m, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.clock = m);
-                        cx.notify();
-                    });
-                },
-            ),
-        ));
-        let me = cx.entity().downgrade();
-        pane = pane.child(field(
-            t,
-            "Reset time",
-            "How the meters say when usage resets: in 4h 16m, at 4:40pm, or both. On a narrow board \
-             a line shows the time alone, or the countdown where even that doesn't fit.",
-            segmented(
-                t,
-                "reset-time",
-                &ResetTime::ALL.map(|r| (r, reset_time_label(r))),
-                &self.settings.reset_time,
-                true,
-                move |r, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.reset_time = r);
-                        cx.notify();
-                    });
-                },
-            ),
-        ));
-        let me = cx.entity().downgrade();
-        let level = self.settings.liveliness;
-        pane = pane.child(field_stacked(
-            t,
-            "Animation silliness",
-            "How lively Clawd is",
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(10.))
-                .child(stepped_slider(
+                "Clock",
+                "Replaces the Usage title with a clock. Auto follows this computer's time format.",
+                segmented(
                     t,
-                    "liveliness",
-                    LIVELINESS_MAX,
-                    level,
-                    &[(1, "No-nonsense"), (3, "Some-nonsense"), (5, "All-nonsense")],
+                    "clock",
+                    &[
+                        (ClockMode::Off, "Off"),
+                        (ClockMode::Auto, "Auto"),
+                        (ClockMode::H12, "12 h"),
+                        (ClockMode::H24, "24 h"),
+                    ],
+                    &self.settings.clock,
                     true,
-                    move |level, _, cx| {
+                    move |m, _, cx| {
                         let _ = me.update(cx, |v, cx| {
-                            v.save(|s, _| s.liveliness = level);
+                            v.save(|s, _| s.clock = m);
                             cx.notify();
                         });
                     },
-                ))
-                .child(
-                    div()
-                        .debug_selector(move || format!("liveliness-info-{level}"))
-                        .text_size(px(13.))
-                        .text_color(t.dim)
-                        .text_center()
-                        .child(liveliness_info(level)),
                 ),
-        ));
-        let me = cx.entity().downgrade();
-        pane = pane.child(field(
-            t,
-            "Attention animation",
-            "How long Clawd points and waves when Claude needs you. The alert stays up either way.",
-            segmented(
+            ));
+            let me = cx.entity().downgrade();
+            pane = pane.child(field(
                 t,
-                "attention-anim",
-                &AttentionAnim::ALL.map(|a| (a, attention_anim_label(a))),
-                &self.settings.attention_anim,
-                true,
-                move |a, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.attention_anim = a);
-                        cx.notify();
-                    });
-                },
-            ),
-        ));
-        let me = cx.entity().downgrade();
-        pane = pane.child(field(
-            t,
-            "Screensaver",
-            "How long the device sits quiet before Clawd's face covers the meters. Off keeps the meters up.",
-            segmented(
+                "Reset time",
+                "How the meters say when usage resets: in 4h 16m, at 4:40pm, or both. On a narrow board \
+             a line shows the time alone, or the countdown where even that doesn't fit.",
+                segmented(
+                    t,
+                    "reset-time",
+                    &ResetTime::ALL.map(|r| (r, reset_time_label(r))),
+                    &self.settings.reset_time,
+                    true,
+                    move |r, _, cx| {
+                        let _ = me.update(cx, |v, cx| {
+                            v.save(|s, _| s.reset_time = r);
+                            cx.notify();
+                        });
+                    },
+                ),
+            ));
+        }
+        if tab == DeviceTab::Clawd {
+            let me = cx.entity().downgrade();
+            let level = self.settings.liveliness;
+            pane = pane.child(field_stacked(
                 t,
-                "screensaver",
-                &ScreensaverAfter::ALL.map(|a| (a, screensaver_label(a))),
-                &self.settings.screensaver,
-                true,
-                move |a, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.screensaver = a);
-                        cx.notify();
-                    });
-                },
-            ),
-        ));
-        let me = cx.entity().downgrade();
-        let tap = self.settings.tap_face;
-        pane = pane.child(field(
+                "Animation silliness",
+                "How lively Clawd is",
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(stepped_slider(
+                        t,
+                        "liveliness",
+                        LIVELINESS_MAX,
+                        level,
+                        &[(1, "No-nonsense"), (3, "Some-nonsense"), (5, "All-nonsense")],
+                        true,
+                        move |level, _, cx| {
+                            let _ = me.update(cx, |v, cx| {
+                                v.save(|s, _| s.liveliness = level);
+                                cx.notify();
+                            });
+                        },
+                    ))
+                    .child(
+                        div()
+                            .debug_selector(move || format!("liveliness-info-{level}"))
+                            .text_size(px(13.))
+                            .text_color(t.dim)
+                            .text_center()
+                            .child(liveliness_info(level)),
+                    ),
+            ));
+            let me = cx.entity().downgrade();
+            pane = pane.child(field(
+                t,
+                "Attention animation",
+                "How long Clawd points and waves when Claude needs you. The alert stays up either way.",
+                segmented(
+                    t,
+                    "attention-anim",
+                    &AttentionAnim::ALL.map(|a| (a, attention_anim_label(a))),
+                    &self.settings.attention_anim,
+                    true,
+                    move |a, _, cx| {
+                        let _ = me.update(cx, |v, cx| {
+                            v.save(|s, _| s.attention_anim = a);
+                            cx.notify();
+                        });
+                    },
+                ),
+            ));
+            let me = cx.entity().downgrade();
+            pane = pane.child(field(
+                t,
+                "Screensaver",
+                "How long the device sits quiet before Clawd's face covers the meters. Off keeps the meters up.",
+                segmented(
+                    t,
+                    "screensaver",
+                    &ScreensaverAfter::ALL.map(|a| (a, screensaver_label(a))),
+                    &self.settings.screensaver,
+                    true,
+                    move |a, _, cx| {
+                        let _ = me.update(cx, |v, cx| {
+                            v.save(|s, _| s.screensaver = a);
+                            cx.notify();
+                        });
+                    },
+                ),
+            ));
+            let me = cx.entity().downgrade();
+            let tap = self.settings.tap_face;
+            pane = pane.child(field(
             t,
             "Face on tap",
             "Tapping the meters brings Clawd's face up for a few minutes. Off, a tap leaves the meters as they are.",
@@ -952,28 +1019,31 @@ impl SettingsView {
                 });
             }),
         ));
-        let me = cx.entity().downgrade();
-        pane = pane.child(field(
-            t,
-            "Display sleep",
-            "Darkens the panel while plugged in: through quiet hours, or while the Bluetooth link to the computer \
-             is down. A touch or a button lights it for a moment.",
-            segmented(
+            pane = pane.child(self.scenery_fields(t, cx));
+        }
+        if tab == DeviceTab::Display {
+            let me = cx.entity().downgrade();
+            pane = pane.child(field(
                 t,
-                "display-sleep",
-                &DisplaySleep::ALL.map(|d| (d, display_sleep_label(d))),
-                &self.settings.display_sleep,
-                true,
-                move |d, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.display_sleep = d);
-                        cx.notify();
-                    });
-                },
-            ),
-        ));
-        if self.settings.display_sleep == DisplaySleep::QuietHours {
-            pane = pane
+                "Display sleep",
+                "Darkens the panel while plugged in: through quiet hours, or while the Bluetooth link to the computer \
+             is down. A touch or a button lights it for a moment.",
+                segmented(
+                    t,
+                    "display-sleep",
+                    &DisplaySleep::ALL.map(|d| (d, display_sleep_label(d))),
+                    &self.settings.display_sleep,
+                    true,
+                    move |d, _, cx| {
+                        let _ = me.update(cx, |v, cx| {
+                            v.save(|s, _| s.display_sleep = d);
+                            cx.notify();
+                        });
+                    },
+                ),
+            ));
+            if self.settings.display_sleep == DisplaySleep::QuietHours {
+                pane = pane
                 .child(field(
                     t,
                     "Quiet from",
@@ -987,71 +1057,81 @@ impl SettingsView {
                     "When it lights up again. The same time as above means never quiet.",
                     self.time_field(t, QuietEnd::To, cx),
                 ));
-        }
-        let me = cx.entity().downgrade();
-        let pace = self.settings.pace_marker;
-        pane = pane.child(field(
-            t,
-            "Pace marker",
-            "Marks how far into the session and the week you are. Bars turn amber when usage is ahead of it.",
-            toggle(t, "pace-marker", pace, true, move |_, _, cx| {
-                let _ = me.update(cx, |v, cx| {
-                    v.save(|s, _| s.pace_marker = !pace);
-                    cx.notify();
-                });
-            }),
-        ));
-        if let Some(mut b) = board.copied() {
-            if custom {
-                // Only the live profile identifies the panel. Keep its revision
-                // paired with the same USB or Bluetooth report as the env.
-                let rev = self
-                    .device
-                    .info
-                    .as_ref()
-                    .map(|i| i.rev.as_str())
-                    .or_else(|| live.and_then(|s| s.device_rev.as_deref()));
-                let profile = rev.and_then(|rev| diy::Profile::from_revision(b.env, rev));
-                b.orientation = boards::Orientation::fixed(profile.map_or(0, |p| p.panel.turns()));
             }
-            if b.orientation.any() {
-                pane = pane.child(self.rotation_field(t, &b, cx));
-            }
-        }
-        if let Some(buttons) = self.buttons_field(t, board, cx) {
-            pane = pane.child(buttons);
-        }
-        pane = pane.child(self.colors_field(t, cx));
-        pane = pane.child(self.printer_field(t, cx));
-        let (me1, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
-        let (alert, reset) = (self.settings.alert_chime, self.settings.reset_chime);
-        pane = pane
-            .child(field(
+            let me = cx.entity().downgrade();
+            let pace = self.settings.pace_marker;
+            pane = pane.child(field(
                 t,
-                "Alert chime",
-                "Chimes when Claude needs you, on boards with a speaker or buzzer.",
-                toggle(t, "alert-chime", alert, true, move |_, _, cx| {
-                    let _ = me1.update(cx, |v, cx| {
-                        v.save(|s, _| s.alert_chime = !alert);
-                        cx.notify();
-                    });
-                }),
-            ))
-            .child(field(
-                t,
-                "Session reset chime",
-                "Chimes when your session usage resets, on boards with a speaker or buzzer. \
-                 On accounts with no 5-hour limit, that's the weekly usage.",
-                toggle(t, "reset-chime", reset, true, move |_, _, cx| {
-                    let _ = me2.update(cx, |v, cx| {
-                        v.save(|s, _| s.reset_chime = !reset);
+                "Pace marker",
+                "Marks how far into the session and the week you are. Bars turn amber when usage is ahead of it.",
+                toggle(t, "pace-marker", pace, true, move |_, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.pace_marker = !pace);
                         cx.notify();
                     });
                 }),
             ));
-        let me = cx.entity().downgrade();
-        let on = self.settings.update_check;
-        pane = pane.child(field(
+            if let Some(mut b) = board.copied() {
+                if custom {
+                    // Only the live profile identifies the panel. Keep its revision
+                    // paired with the same USB or Bluetooth report as the env.
+                    let rev = self
+                        .device
+                        .info
+                        .as_ref()
+                        .map(|i| i.rev.as_str())
+                        .or_else(|| live.and_then(|s| s.device_rev.as_deref()));
+                    let profile = rev.and_then(|rev| diy::Profile::from_revision(b.env, rev));
+                    b.orientation = boards::Orientation::fixed(profile.map_or(0, |p| p.panel.turns()));
+                }
+                if b.orientation.any() {
+                    pane = pane.child(self.rotation_field(t, &b, cx));
+                }
+            }
+        }
+        if tab == DeviceTab::Controls {
+            if let Some(buttons) = self.buttons_field(t, board, cx) {
+                pane = pane.child(buttons);
+            }
+        }
+        if tab == DeviceTab::Display {
+            pane = pane.child(self.colors_field(t, cx));
+        }
+        if tab == DeviceTab::Printer {
+            pane = pane.child(self.printer_field(t, cx));
+        }
+        if tab == DeviceTab::Controls {
+            let (me1, me2) = (cx.entity().downgrade(), cx.entity().downgrade());
+            let (alert, reset) = (self.settings.alert_chime, self.settings.reset_chime);
+            pane = pane
+                .child(field(
+                    t,
+                    "Alert chime",
+                    "Chimes when Claude needs you, on boards with a speaker or buzzer.",
+                    toggle(t, "alert-chime", alert, true, move |_, _, cx| {
+                        let _ = me1.update(cx, |v, cx| {
+                            v.save(|s, _| s.alert_chime = !alert);
+                            cx.notify();
+                        });
+                    }),
+                ))
+                .child(field(
+                    t,
+                    "Session reset chime",
+                    "Chimes when your session usage resets, on boards with a speaker or buzzer. \
+                 On accounts with no 5-hour limit, that's the weekly usage.",
+                    toggle(t, "reset-chime", reset, true, move |_, _, cx| {
+                        let _ = me2.update(cx, |v, cx| {
+                            v.save(|s, _| s.reset_chime = !reset);
+                            cx.notify();
+                        });
+                    }),
+                ));
+        }
+        if tab == DeviceTab::Board {
+            let me = cx.entity().downgrade();
+            let on = self.settings.update_check;
+            pane = pane.child(field(
             t,
             "Check for updates",
             "Checks GitHub every 6 hours. Firmware updates appear here and in the tray, app updates in the sidebar.",
@@ -1062,42 +1142,111 @@ impl SettingsView {
                 });
             }),
         ));
-        let p = self.paths.clone();
-        pane = pane.child(field(
+            let p = self.paths.clone();
+            pane = pane.child(field(
             t,
             "Clear saved device",
             "Clears the app's saved address and searches for a paired Clawdmeter. Bluetooth pairing stays in place.",
             button(t, "forget", "Clear", ButtonKind::Small, true, move |_, _, _| command(&p, AppCommand::Forget)),
         ));
-        let on_usb = self.device.port.is_some();
-        let me = cx.entity().downgrade();
-        pane = pane.child(field(
-            t,
-            "Clear the board's pairing",
-            if needs_setup {
-                "Finish display setup in Flash before clearing the board’s pairing."
-            } else if !on_usb && custom {
-                "Hold BOOT for 3 seconds and release to clear the board’s pairing."
-            } else if on_usb {
-                "Makes the board forget every computer it was paired with, so it can pair again."
-            } else {
-                "Makes the board forget every computer it was paired with. Connect USB to use this."
-            },
-            button(
+            let on_usb = self.device.port.is_some();
+            let me = cx.entity().downgrade();
+            pane = pane.child(field(
                 t,
-                "unpair",
-                "Clear pairing",
-                ButtonKind::Small,
-                on_usb && !needs_setup && !self.device.busy,
-                move |_, _, cx| {
-                    let _ = me.update(cx, |v, cx| v.unpair(cx));
+                "Clear the board's pairing",
+                if needs_setup {
+                    "Finish display setup in Flash before clearing the board’s pairing."
+                } else if !on_usb && custom {
+                    "Hold BOOT for 3 seconds and release to clear the board’s pairing."
+                } else if on_usb {
+                    "Makes the board forget every computer it was paired with, so it can pair again."
+                } else {
+                    "Makes the board forget every computer it was paired with. Connect USB to use this."
                 },
-            ),
-        ));
-        if let Some((tone, msg)) = &self.device.unpair {
-            pane = pane.child(notice(t, *tone, msg.clone()));
+                button(
+                    t,
+                    "unpair",
+                    "Clear pairing",
+                    ButtonKind::Small,
+                    on_usb && !needs_setup && !self.device.busy,
+                    move |_, _, cx| {
+                        let _ = me.update(cx, |v, cx| v.unpair(cx));
+                    },
+                ),
+            ));
+            if let Some((tone, msg)) = &self.device.unpair {
+                pane = pane.child(notice(t, *tone, msg.clone()));
+            }
         }
         pane
+    }
+
+    /// What the hour, the season and a few days of the year change.
+    fn scenery_fields(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = self.settings.scenery;
+        let mut body =
+            div().w_full().flex().flex_col().gap(px(6.)).pt(px(18.)).child(subheading(t, "Through the year"));
+        let rows: [SceneryRow; 4] = [
+            (
+                "greeting",
+                "Morning greeting",
+                "Clawd holds up a sign to say good morning, the first time you turn up between 6:00 and 11:00.",
+                now.greeting,
+                |s| &mut s.greeting,
+            ),
+            (
+                "evenings",
+                "Evenings and nights",
+                "From 19:00 Clawd softens in color and moves less; from 22:00 to 6:00 he hardly moves. A color you \
+                 chose for him stays.",
+                now.evenings,
+                |s| &mut s.evenings,
+            ),
+            ("night-sky", "Night sky", "Stars behind the clock screen from 22:00 to 6:00.", now.night_sky, |s| {
+                &mut s.night_sky
+            }),
+            (
+                "special-days",
+                "Special days",
+                "Fireworks and a jump for joy at New Year, a purple Clawd at Halloween, snow and lights at Christmas.",
+                now.special_days,
+                |s| &mut s.special_days,
+            ),
+        ];
+        for (id, label, help, on, part) in rows {
+            let me = cx.entity().downgrade();
+            body = body.child(field(
+                t,
+                label,
+                help,
+                toggle(t, id, on, true, move |_, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| *part(&mut s.scenery) = !on);
+                        cx.notify();
+                    });
+                }),
+            ));
+        }
+        let me = cx.entity().downgrade();
+        body.child(field_stacked(
+            t,
+            "Season",
+            "Snow, petals, a sun or falling leaves behind the clock screen. Auto follows the date, in the northern \
+             hemisphere. Give a button Next screen to reach the clock.",
+            div().flex().child(segmented(
+                t,
+                "season",
+                &Season::ALL.map(|s| (s, season_label(s))),
+                &now.season,
+                true,
+                move |season, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.scenery.season = season);
+                        cx.notify();
+                    });
+                },
+            )),
+        ))
     }
 
     /// The board's colours: a card per preset, each a small preview in its
@@ -3009,7 +3158,7 @@ impl Render for SettingsView {
             Page::Accounts => self.accounts_pane(&t, cx),
             Page::Hooks => self.hooks_pane(&t, cx),
             Page::Settings => self.settings_pane(&t, cx),
-            _ => self.device_pane(&t, cx),
+            _ => self.device_pane(&t, cx).w_full(),
         };
         if let Some(e) = self.config_error.clone().or_else(|| self.notice.as_ref().map(|(_, m)| m.clone())) {
             pane = pane.child(div().pt(px(12.)).text_size(px(13.)).text_color(t.bad).child(e));
@@ -3353,6 +3502,17 @@ fn screensaver_label(a: ScreensaverAfter) -> &'static str {
     }
 }
 
+fn season_label(s: Season) -> &'static str {
+    match s {
+        Season::Off => "Off",
+        Season::Auto => "Auto",
+        Season::Winter => "Winter",
+        Season::Spring => "Spring",
+        Season::Summer => "Summer",
+        Season::Autumn => "Autumn",
+    }
+}
+
 fn reset_time_label(r: ResetTime) -> &'static str {
     match r {
         ResetTime::Countdown => "Countdown",
@@ -3522,6 +3682,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
         cx.simulate_resize(gpui::size(px(900.), px(4000.)));
         let saved = || Settings::load(&paths).unwrap().printer;
+        click(cx, "device-tab-3");
         click(cx, "printer-ip");
         cx.simulate_input("192,168.1.x50");
         cx.simulate_keystrokes("enter");
@@ -3551,6 +3712,7 @@ mod tests {
             let p = paths.clone();
             let (_, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
             cx.simulate_resize(gpui::size(px(2400.), px(1600.)));
+            click(cx, "device-tab-2");
             click(cx, "button-pwr");
             assert_eq!(cx.debug_bounds("button-pwr-next-account").is_some(), offered, "{config}");
             if offered {
@@ -3571,10 +3733,12 @@ mod tests {
         // its own (no app column around it) the page doesn't wrap the theme
         // cards, so it's wider than the app's.
         cx.simulate_resize(gpui::size(px(2400.), px(2000.)));
+        click(cx, "device-tab-2");
         click(cx, "reset-chime");
         let text = std::fs::read_to_string(&paths.config_file).unwrap();
         assert!(text.starts_with("# mine\n"), "comments kept: {text}");
         assert!(text.contains("reset_chime = on"), "{text}");
+        click(cx, "device-tab-1");
         assert!(cx.debug_bounds("liveliness-info-3").is_some(), "the default level's line");
         click(cx, "liveliness-1");
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("liveliness = 1"));
@@ -3585,11 +3749,13 @@ mod tests {
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("attention_anim = off"));
         click(cx, "attention-anim-2"); // 30 s
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("attention_anim = 30s"));
+        click(cx, "device-tab-0");
         click(cx, "pace-marker");
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("pace_marker = on"));
         click(cx, "reset-time-2"); // Both
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("reset_time = both"));
         // A keycap opens its editor; a choice saves and leaves it open.
+        click(cx, "device-tab-2");
         click(cx, "button-primary");
         click(cx, "button-primary-key-3"); // Enter
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("button_primary = enter"));
@@ -3612,6 +3778,7 @@ mod tests {
         click(cx, "button-secondary");
         assert_eq!(open(cx), Some(Button::Secondary));
         click(cx, "button-secondary");
+        click(cx, "device-tab-0");
         // A preset is one click; Custom opens the per-colour editor, starting
         // from the theme on screen. System theme comes first; Solarized sits
         // just before Solarized Dark and Light.
@@ -3676,12 +3843,20 @@ mod tests {
         let text = config();
         assert!(text.contains("color_bg = 000000") && !text.contains("21222c"), "{text}");
 
+        click(cx, "device-tab-1");
         click(cx, "screensaver-0"); // Off
         assert!(config().contains("screensaver = off"));
         click(cx, "screensaver-4"); // 30 min
         assert!(config().contains("screensaver = 30m"));
         click(cx, "tap-face");
         assert!(config().contains("tap_face = off"));
+        click(cx, "greeting");
+        assert!(config().contains("greeting = off"));
+        click(cx, "special-days");
+        assert!(config().contains("special_days = off"));
+        click(cx, "season-5");
+        assert!(config().contains("season = autumn"));
+        click(cx, "device-tab-0");
         click(cx, "display-sleep-2"); // With computer
         assert!(config().contains("display_sleep = computer"));
         click(cx, "display-sleep-1"); // Quiet hours, which shows their two ends
@@ -3899,6 +4074,7 @@ mod tests {
         cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
         let config = || std::fs::read_to_string(&paths.config_file).unwrap();
         let open = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (v.button_open, v.scene_menu));
+        click(cx, "device-tab-2");
         click(cx, "button-primary");
         click(cx, "button-primary-gesture-1");
         click(cx, "button-primary-scene");
@@ -3935,6 +4111,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
         cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
         let config = || std::fs::read_to_string(&paths.config_file).unwrap();
+        click(cx, "device-tab-2");
         click(cx, "button-primary");
         click(cx, "button-primary-gesture-1");
         assert!(cx.debug_bounds("button-primary-script").is_none(), "no file yet");
@@ -3979,6 +4156,7 @@ mod tests {
             let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
             cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
             let config = || std::fs::read_to_string(&paths.config_file).unwrap();
+            click(cx, "device-tab-2");
             click(cx, "button-pwr");
             assert_eq!(cx.debug_bounds("button-pwr-gesture-1").is_some(), offered, "{env}");
             assert!(cx.debug_bounds("button-pwr-power-off").is_none(), "only a long press switches off");
@@ -4026,7 +4204,7 @@ mod tests {
             let p = paths.clone();
             let (_, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
             cx.simulate_resize(gpui::size(px(2400.), px(1600.)));
-            cx.run_until_parked();
+            click(cx, "device-tab-2");
             for (b, shown) in Button::ALL.into_iter().zip(shown) {
                 assert_eq!(cx.debug_bounds(button_id(b)).is_some(), shown, "{env} {b:?}");
             }
@@ -4051,6 +4229,7 @@ mod tests {
         // every debug bound ever drawn, so gone elements still have one).
         let state = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (v.button_open, v.recording));
         // The shortcut field listens for the next key.
+        click(cx, "device-tab-2");
         click(cx, "button-secondary");
         click(cx, "button-secondary-shortcut");
         assert_eq!(state(cx), (Some(Button::Secondary), Some(Button::Secondary)));
@@ -4095,12 +4274,13 @@ mod tests {
         assert!(config().contains("button_primary = play-pause"), "{}", config());
         // So does another setting, or another keycap.
         click(cx, "button-primary-record");
-        click(cx, "pace-marker");
+        click(cx, "alert-chime");
         assert_eq!(state(cx), (Some(Button::Primary), None));
         cx.simulate_keystrokes("b");
         assert!(config().contains("button_primary = play-pause"), "{}", config());
         click(cx, "button-primary-record");
-        click(cx, "liveliness-info-3"); // text: takes no focus, saves nothing
+        cx.simulate_click(point(px(4.), px(4.)), Modifiers::none()); // the heading: takes no focus, saves nothing
+        cx.run_until_parked();
         assert_eq!(state(cx), (Some(Button::Primary), None));
         click(cx, "button-primary-record");
         assert_eq!(state(cx), (Some(Button::Primary), Some(Button::Primary)));

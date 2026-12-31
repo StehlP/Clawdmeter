@@ -94,6 +94,7 @@ static int  liveliness = CLAWD_LIVELINESS_DEFAULT;
 static bool tuning_init = false;
 static int  screensaver_min = CLAWD_SCREENSAVER_DEFAULT_MIN;
 static bool tap_face = true;
+static int  calm = 0;
 
 static void rescale(void) {
     clawd_tuning_scaled(&tuning_base, liveliness, &tuning_now);
@@ -101,6 +102,8 @@ static void rescale(void) {
     tuning_now.quiet_ms = clawd_screensaver_quiet_ms(screensaver_min, tuning_base.quiet_ms);
     if (tuning_now.peek_curious_ms >= tuning_now.quiet_ms) tuning_now.peek_curious_ms = tuning_now.quiet_ms / 2;
     if (!tap_face) tuning_now.peek = false;
+    if (calm == 1) tuning_now.idle_gap_pct = (uint16_t)(tuning_now.idle_gap_pct * 2);
+    if (calm > 1) tuning_now.idle_acts = tuning_now.shows = false;
 }
 
 static void tuning_ready(void) {
@@ -153,6 +156,12 @@ void clawd_set_tap_face(bool on) {
 }
 
 bool clawd_tap_face(void) { return tap_face; }
+
+void clawd_set_calm(int c) {
+    tuning_ready();
+    calm = c;
+    rescale();
+}
 
 int clawd_liveliness(void) { return liveliness; }
 

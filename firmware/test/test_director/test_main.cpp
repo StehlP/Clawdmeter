@@ -119,6 +119,14 @@ static void fresh_director(void) {
     signals_ingest_at(&d, fake_now_ms);
 }
 
+static void at_hour(int mon, int day, int h, int min) {
+    struct tm t = {};
+    t.tm_year = 127; t.tm_mon = mon - 1; t.tm_mday = day; t.tm_hour = h; t.tm_min = min; t.tm_yday = mon * 31 + day;
+    Scenery s;
+    scenery_at(SCENERY_DEFAULT, &t, &s);
+    scenery_set(s);
+}
+
 static int fuzz_level = CLAWD_LIVELINESS_DEFAULT;
 
 static void fuzz(uint32_t seed, uint32_t total_ms, bool has_big) {
@@ -132,6 +140,12 @@ static void fuzz(uint32_t seed, uint32_t total_ms, bool has_big) {
         const uint32_t gap = fz_range(50, 6000);
         run_for(gap);
         t += gap;
+        if (fz_next() % 8 == 0) {                 // a morning, an afternoon, a new year
+            greeted_day = -1;
+            party_year = 0;
+            const uint32_t when = fz_next() % 3;
+            at_hour(when == 2 ? 1 : 5, when == 2 ? 1 : 12, when == 0 ? 8 : when == 1 ? 15 : 0, 0);
+        }
         UsageData d = live_payload();
         SignalsUpdate sig = no_signal();
         switch (fz_next() % 18) {
@@ -378,6 +392,68 @@ static void test_tap_face_off_absorbs_the_tap_but_keeps_the_screensaver(void) {
     assert_one_clawd();
 }
 
+static void test_good_morning_once_a_day(void) {
+    fresh_director();
+    director_set_screensaver(0);
+    greeted_day = -1;
+    run_for(1000);
+    TEST_ASSERT_NULL(director_greeting());
+    at_hour(5, 12, 8, 0);
+    run_for(500);
+    TEST_ASSERT_EQUAL_STRING("greet", director_beat_name());
+    TEST_ASSERT_EQUAL_STRING("Good morning!", director_greeting());
+    run_for(GREET_MS + 6000);
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    director_button(true);
+    run_for(2000);
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    at_hour(5, 13, 8, 0);                         // the next day; a tap sends him home
+    director_button(true);
+    run_for(2000);
+    TEST_ASSERT_NOT_NULL(director_greeting());
+    director_tap(100);
+    TEST_ASSERT_NULL(director_greeting());
+    run_for(6000);
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());
+    at_hour(5, 14, 8, 0);                         // an alert takes over
+    director_button(true);
+    run_for(2000);
+    director_alert("Claude is done!");
+    TEST_ASSERT_EQUAL_STRING("attention", director_beat_name());
+    TEST_ASSERT_NULL(director_greeting());
+    director_alert_clear();
+    run_for(8000);
+    at_hour(5, 14, 15, 0);
+    director_set_screensaver(CLAWD_SCREENSAVER_DEFAULT_MIN);
+    assert_one_clawd();
+}
+
+static void test_new_year_jump_then_sign(void) {
+    fresh_director();
+    director_set_screensaver(0);
+    party_year = 0;
+    at_hour(1, 1, 0, 0);
+    run_for(300);
+    TEST_ASSERT_EQUAL_STRING("show", director_beat_name());
+    bool signed_ = false;
+    for (int i = 0; i < 400 && !signed_; i++) { run_for(100); signed_ = director_greeting() != NULL; }
+    TEST_ASSERT_TRUE(signed_);
+    TEST_ASSERT_EQUAL_STRING("Happy 2027!", director_greeting());
+    run_for(GREET_MS + 6000);
+    TEST_ASSERT_EQUAL_STRING("home", director_beat_name());   // once
+    at_hour(5, 14, 15, 0);
+    director_set_screensaver(CLAWD_SCREENSAVER_DEFAULT_MIN);
+    assert_one_clawd();
+}
+
+static void test_night_keeps_him_in_his_seat(void) {
+    director_set_calm(2);
+    TEST_ASSERT_FALSE(clawd_tuning().shows || clawd_tuning().idle_acts);
+    TEST_ASSERT_TRUE(clawd_tuning().reactions && clawd_tuning().peek);
+    director_set_calm(0);
+    TEST_ASSERT_TRUE(clawd_tuning().shows && clawd_tuning().idle_acts);
+}
+
 static void test_longer_screensaver_waits_longer(void) {
     fresh_director();
     director_set_screensaver(30);                 // 3x the fast tuning's 15 s
@@ -542,6 +618,9 @@ int main(int, char**) {
     RUN_TEST(test_screensaver_off_keeps_the_face_away);
     RUN_TEST(test_tap_face_off_absorbs_the_tap_but_keeps_the_screensaver);
     RUN_TEST(test_longer_screensaver_waits_longer);
+    RUN_TEST(test_good_morning_once_a_day);
+    RUN_TEST(test_new_year_jump_then_sign);
+    RUN_TEST(test_night_keeps_him_in_his_seat);
     RUN_TEST(test_tap_face_off_mid_peek_hop);
     RUN_TEST(test_screensaver_off_during_attention_from_the_screensaver);
     return UNITY_END();

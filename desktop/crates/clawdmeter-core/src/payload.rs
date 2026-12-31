@@ -155,6 +155,11 @@ pub struct Payload {
     /// device keeps the last value it got.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pk: Option<u8>,
+    /// What the hour, the season and the day change
+    /// ([`crate::config::Scenery::code`]). The device keeps the last value
+    /// it got.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dc: Option<u8>,
     /// When the panel goes dark on its own
     /// ([`crate::config::DisplaySleep::code`]). The device keeps the last
     /// value it got.
@@ -201,8 +206,8 @@ pub struct Payload {
 /// Every key [`Payload`] can emit, in serialization order.
 pub const PAYLOAD_KEYS: &[&str] = &[
     "s", "sr", "w", "wr", "wf", "st", "acct", "pv", "an", "al", "rc", "rx", "tp", "pd", "rd", "t", "tf", "lt", "so",
-    "wo", "c", "ok", "b", "m", "x", "a", "e", "es", "n", "ur", "rs", "rp", "lv", "aa", "pm", "rt", "ss", "pk", "ds",
-    "qs", "qe", "k1", "k2", "k3", "bg", "th", "fc", "ro",
+    "wo", "c", "ok", "b", "m", "x", "a", "e", "es", "n", "ur", "rs", "rp", "lv", "aa", "pm", "rt", "ss", "pk", "dc",
+    "ds", "qs", "qe", "k1", "k2", "k3", "bg", "th", "fc", "ro",
 ];
 
 /// The fast-clock keys added in v0.4 (old firmware ignores them).
@@ -503,6 +508,9 @@ impl Payload {
         // What the device has stored, then the unread dot, can wait for the
         // next write; the alert's text can't.
         if data.len() > limit && p.bg.take().is_some() {
+            data = p.to_json().into_bytes();
+        }
+        if data.len() > limit && p.dc.take().is_some() {
             data = p.to_json().into_bytes();
         }
         if data.len() > limit && p.rs.take().is_some() {
@@ -935,6 +943,7 @@ mod tests {
             rt: Some(2),
             ss: Some(30),
             pk: Some(1),
+            dc: Some(95),
             ds: Some(1),
             qs: Some(1440),
             qe: Some(1440),
@@ -971,14 +980,15 @@ mod tests {
             let data = pl.encode(500);
             assert!(data.len() <= 500, "{} bytes", data.len());
             // Everything as it was but the dates past the device's six, the
-            // stored button actions, the resting line and the unread dot.
+            // stored button actions and scenery, the resting line and the unread dot.
             let v: serde_json::Value = serde_json::from_slice(&data).unwrap();
             let kept = v["rx"].as_array().map(Vec::len);
             assert!(kept.is_none_or(|n| n >= RX_DEVICE_MAX), "{kept:?} dates");
             let ur = v["ur"].as_u64().map(|n| n as u8);
             let rs = v["rs"].as_u64().map(|n| n as u8);
             let bg = v["bg"].as_str().map(str::to_owned);
-            let sent = Payload { rx: pl.rx.clone().map(|rx| rx[..kept.unwrap()].to_vec()), ur, rs, bg, ..pl };
+            let dc = v["dc"].as_u64().map(|n| n as u8);
+            let sent = Payload { rx: pl.rx.clone().map(|rx| rx[..kept.unwrap()].to_vec()), ur, rs, bg, dc, ..pl };
             assert_eq!(String::from_utf8(data).unwrap(), sent.to_json());
         }
     }
@@ -1024,6 +1034,7 @@ mod tests {
             rt: Some(2),
             ss: Some(0),
             pk: Some(0),
+            dc: Some(31),
             ds: Some(1),
             qs: Some(60),
             qe: Some(540),

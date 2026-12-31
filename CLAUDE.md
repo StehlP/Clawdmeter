@@ -140,7 +140,8 @@ The app writes one complete JSON object per write to RX
   (attention animation seconds: 120, 30, 10, 0 = off; only his animation,
   not the alert), `pm` (pace marker on the usage bars, `pace.h`), `rt`
   (the reset lines: countdown, time or both, `reset_time.h`), `ss`
-  (screensaver quiet minutes, 0 = never), `pk` (face on tap), `ds` (display
+  (screensaver quiet minutes, 0 = never), `pk` (face on tap), `dc` (what the hour, season and
+  special days change, a bit field, `scenery.h`; with any on, `lt` goes out too), `ds` (display
   sleep: 0 never, 1 through the quiet hours, 2 with the computer; with 1,
   `qs`/`qe`, the minutes until the quiet hours next begin and end, which the
   device counts down and never stores, `display_sleep.h`), `ro` (display

@@ -11,11 +11,13 @@
 #include "ota_ui.h"
 #include "pages.h"
 #include "popup.h"
+#include "scenery.h"
 #include "hal/board_caps.h"
 #include "usage_rate.h"
 #include <Arduino.h>
 #include "hal/console.h"
 #include <lvgl.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -34,9 +36,10 @@ enum Beat {
     B_RUN_HOME,      // the performance stops, he runs off, the corner walks home
     B_ATTENTION,     // the big Clawd fetches you
     B_PEEK,          // a tap on the meters: hop, duck out, the face comes up curious for a while
+    B_GREET,         // the big Clawd with a sign: good morning, happy new year
 };
 static const char* const BEAT_NAMES[] = {
-    "home", "corner", "show", "screensaver", "face-home", "run-home", "attention", "peek",
+    "home", "corner", "show", "screensaver", "face-home", "run-home", "attention", "peek", "greet",
 };
 
 static Beat     beat = B_HOME;
@@ -80,6 +83,13 @@ static bool        play_pending = false;      // it waits for him to be free
 static uint32_t    play_at = 0;
 static bool        playing = false;           // B_SHOW is that scene, not an earned show
 static bool        play_on = false;           // the performer came on for one
+
+// Greetings (scenery.h)
+#define GREET_MS 9000
+static int         greeted_day = -1;          // the last morning he said it
+static int         party_year = 0;            // the last new year he jumped for
+static bool        greet_pending = false;
+static char        greet_text[sizeof(Scenery::greeting)] = "";
 
 // A tap on the meters (the aquarium)
 static int         peek_x = 0;                // where the peek's tap landed
@@ -181,6 +191,8 @@ static void to_meters(bool noticed) {
         go(B_FACE_HOME);
     } else if (performing) {
         go(B_RUN_HOME);
+    } else if (beat == B_GREET) {
+        if (step < 2) { mascot_attention(false, true); step = 2; }
     } else if (beat == B_SHOW || beat == B_SCREENSAVER || beat == B_PEEK) {
         // Still on the meters (pointing / walking off / the peek's hop): turn around.
         if (attention_on) { go(B_ATTENTION); return; }
@@ -379,6 +391,13 @@ void director_set_tap_face(bool on) {
     apply_tuning();
 }
 
+void director_set_calm(int calm) {
+    clawd_set_calm(calm);
+    apply_tuning();
+}
+
+const char* director_greeting(void) { return beat == B_GREET && step < 2 ? greet_text : NULL; }
+
 static bool page_press = false;   // a press the page kept: maybe a swipe
 
 void director_page_tap(int x) {
@@ -396,7 +415,7 @@ static void indev_cb(lv_event_t* e) {
     // The printer pages keep their touches until the finger lifts; a face up over one still drops.
     // A tap while he performs over them sends him off.
     const bool on_page = performing && (play_on || pages_clawd());
-    if (pages_take_touch() && !on_page && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
+    if (pages_take_touch() && !on_page && beat != B_SCREENSAVER && beat != B_PEEK && beat != B_GREET && !attention_on) {
         engage();
         page_press = true;
         return;
@@ -459,7 +478,7 @@ void director_on_payload(const UsageData* d, const SignalsUpdate* sig) {
 // corner Clawd in his seat (or holding an alert that's still up).
 static void reset_actors(bool on) {
     minimal = on;
-    play_pending = playing = false;
+    play_pending = playing = greet_pending = false;
     react_anim = NULL;                        // a queued corner reaction is moot now
     resume_screensaver = false;
     face_hide_now();
@@ -522,6 +541,9 @@ static const char* corner_play_act(const char* name) {
     return "jumping happy";
 }
 
+// In summer every other scene is the boat.
+static bool sails(void) { return scenery_now().sail && clawd_rng_chance(&rng, 50); }
+
 static void run_show(uint32_t now) {
     if (step == 0 && playing) {
         // You asked: no pointing first, he's off at once.
@@ -577,7 +599,8 @@ static void run_show(uint32_t now) {
             wait_until = now;
             break;
         }
-        performer_perform_group(g, t.show_scene_ms, false);
+        if (sails()) performer_perform(clawd_anim_index("sailing scene"), t.show_scene_ms);
+        else         performer_perform_group(g, t.show_scene_ms, false);
         next_step();
         break;
     case 4:  // show over: a wave
@@ -644,7 +667,8 @@ static void run_screensaver(uint32_t now) {
         next_step();
         break;
     case 6:  // a calm scene (corner-only: he just sits a while)
-        if (performer_available()) { performer_perform_group(0, t.calm_scene_ms, true); next_step(); }
+        if (performer_available() && sails()) { performer_perform(clawd_anim_index("sailing scene"), t.calm_scene_ms); next_step(); }
+        else if (performer_available()) { performer_perform_group(0, t.calm_scene_ms, true); next_step(); }
         else                       next_step(t.calm_scene_ms);
         break;
     case 7:
@@ -782,6 +806,50 @@ static void run_peek(uint32_t now) {
     }
 }
 
+// He walks on full size and holds up his sign for a moment (in his seat
+// without the full-size sprite), then goes home.
+static void run_greet(uint32_t now) {
+    switch (step) {
+    case 0:
+        mascot_attention(true);
+        next_step(GREET_MS);
+        break;
+    case 1:
+        if ((int32_t)(now - wait_until) < 0) { mascot_attention(true); return; }
+        mascot_attention(false, true);
+        next_step();
+        break;
+    default:
+        if (mascot_in_attention() || mascot_busy()) return;
+        if (mascot_away()) { mascot_return(-1, 150); go(B_CORNER); return; }
+        go(B_HOME);
+        break;
+    }
+}
+
+// True when he started one.
+static bool greet_due(uint32_t now) {
+    const Scenery& s = scenery_now();
+    if (!clawd_tuning().reactions || (pages_shown() != PAGE_METERS && !pages_clawd())) return false;
+    if (s.midnight && party_year != s.year) {
+        party_year = s.year;
+        greet_pending = true;
+        play_name = "jumping happy";
+        play_start(0);
+        return true;
+    }
+    if (s.greeting[0] && !s.midnight && greeted_day != s.day && (uint32_t)(now - last_engagement) < 60000) {
+        greeted_day = s.day;
+        greet_pending = true;
+    }
+    if (!greet_pending) return false;
+    greet_pending = false;
+    if (!s.greeting[0]) return false;
+    memcpy(greet_text, s.greeting, sizeof(greet_text));
+    go(B_GREET);
+    return true;
+}
+
 static void run_corner(uint32_t now) {
     if (react_anim) {
         if (!reaction_still_due(react_at, now, &clawd_tuning())) {
@@ -800,6 +868,7 @@ static void run_home(uint32_t now) {
     if (minimal) return;
     if (idle_is_asleep()) return;                 // nobody's looking
     if (play_due(now)) { play_start(0); return; }
+    if (greet_due(now)) return;
     if (joy_pending) {
         if ((uint32_t)(now - joy_at) > clawd_tuning().joy_pending_ms) joy_pending = false;
         else if (mascot_act("jumping happy", 2)) { joy_pending = false; go(B_CORNER); return; }
@@ -828,6 +897,7 @@ void director_tick(void) {
     case B_RUN_HOME:    run_run_home(now); break;
     case B_ATTENTION:   run_attention(now); break;
     case B_PEEK:        run_peek(now); break;
+    case B_GREET:       run_greet(now); break;
     }
 }
 
@@ -846,6 +916,13 @@ bool director_debug(const char* name) {
     if (strcmp(name, "joy") == 0) {
         joy_pending = true;
         joy_at = now_ms();
+        return true;
+    }
+    if (strcmp(name, "greet") == 0) {     // the sign now, with today's words or "Good morning!"
+        if (beat != B_HOME) return false;
+        const char* s = scenery_now().greeting;
+        snprintf(greet_text, sizeof(greet_text), "%s", s[0] ? s : "Good morning!");
+        go(B_GREET);
         return true;
     }
     if (strncmp(name, "peek", 4) == 0) {  // the peek now, as a tap at x would; `clawd peek <x>`

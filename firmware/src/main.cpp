@@ -27,6 +27,7 @@
 #include "perf.h"
 #include "pair_hold.h"
 #include "pages.h"
+#include "scenery.h"
 #include "popup.h"
 #include "button_press.h"
 #include "sounds.h"
@@ -268,6 +269,11 @@ static void check_serial_cmd() {
                 // QA: `tap_face [0|1]` (until the app sends its own).
                 if (cmd_buf[8] == ' ') tap_face_set(atoi(cmd_buf + 9) != 0);
                 device_console().printf("{\"tap_face\":%s}\n", tap_face_get() ? "true" : "false");
+            }
+            else if (strcmp(cmd_buf, "scenery") == 0 || strncmp(cmd_buf, "scenery ", 8) == 0) {
+                // QA: `scenery [dc]` (scenery.h; until the app sends its own).
+                if (cmd_buf[7] == ' ') scenery_opts_set(atoi(cmd_buf + 8));
+                device_console().printf("{\"scenery\":%d,\"sky\":%d}\n", scenery_opts_get(), (int)scenery_now().sky);
             }
             else if (strcmp(cmd_buf, "display_sleep") == 0 || strncmp(cmd_buf, "display_sleep ", 14) == 0) {
                 // QA: `display_sleep [0-2]` (display_sleep.h; until the app sends its own).
@@ -777,6 +783,7 @@ static void pwr_button_tick(void) {
 void loop() {
     idle_tick();
     ota_ui_tick();   // before drawing: back over anything raised since (the screensaver face)
+    scenery_tick();  // before the pages: a new colour builds them again
     pages_tick();    // and the clock or board screen, over the meters
     lv_timer_handler();
     ui_tick_anim();
@@ -903,6 +910,7 @@ void loop() {
             if (usage.reset_time >= 0)  reset_time_set((ResetTimeMode)usage.reset_time);
             if (usage.screensaver >= 0) screensaver_set(usage.screensaver);
             if (usage.tap_face >= 0)    tap_face_set(usage.tap_face != 0);
+            if (usage.scenery >= 0)     scenery_opts_set(usage.scenery);
             if (usage.rotation >= -1)     rotation_set(usage.rotation);
             if (usage.btn_primary >= 0)   button_action_set(BTN_SLOT_PRIMARY, BTN_PRESS, usage.btn_primary);
             if (usage.btn_secondary >= 0) button_action_set(BTN_SLOT_SECONDARY, BTN_PRESS, usage.btn_secondary);

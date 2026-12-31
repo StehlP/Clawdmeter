@@ -490,6 +490,30 @@ sends them with every data payload, like `lv`. Serial QA: `screensaver [minutes]
 (the fuzz changes both; off mid-hop, off while an alert interrupts the
 screensaver, a longer quiet time, Face on tap off with the screensaver on).
 
+## The hour, the season and the day
+
+`scenery.h` turns the local time (`t` / `lt`) and the app's switches (payload
+`dc`) into one `Scenery`; `scenery_tick()` (`clawd_prefs.cpp`) keeps it and
+applies it.
+
+- **Morning** (6:00 to 11:00): on your first sign of life of the day, once he
+  is home, the `greet` beat: the big Clawd walks on and holds up "Good
+  morning!" for 9 s, on whichever page shows. A tap ends it, an alert takes
+  over. Not at No-nonsense, nor on a page he was taken off.
+- **Evening** (19:00) and **night** (22:00 to 6:00): `clawd_set_calm()` halves
+  his idle acts, then stops them and the shows; `theme_clawd_mood_set()`
+  darkens his orange. A colour chosen for him, by a button or a theme, stays.
+- **Behind the clock** (`scenery_view.cpp`): snow that settles, petals, a sun,
+  leaves, stars at night. LVGL squares under the digits; only the ones that
+  move are redrawn. Nothing on a one-bit panel. In summer every other scene of
+  his is the boat.
+- **Special days**: fireworks from 18:00 on 31 December through 1 January, and
+  at midnight a jump for joy, then the sign "Happy 2027!"; a purple Clawd and
+  stars on 31 October; snow and a string of lights on 24 and 25 December.
+
+Serial QA: `scenery [dc]`, `clawd greet`; the simulator takes any time as `t`.
+Native tests: `test_scenery`, `test_director`, `test_theme`.
+
 ## Attention animation
 
 The app's **Attention animation** (config `attention_anim` = `off`, `10s`,

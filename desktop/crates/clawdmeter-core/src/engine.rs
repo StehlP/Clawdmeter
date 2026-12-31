@@ -225,6 +225,7 @@ pub struct Engine {
     sent_ss: Option<u8>,
     /// Face on tap as the device last got it (`pk`).
     sent_pk: Option<u8>,
+    sent_dc: Option<u8>,
     /// Display sleep as the device last got it (`ds`).
     sent_ds: Option<u8>,
     /// The quiet hours its last `qs`/`qe` counted down to; `None` when it
@@ -319,6 +320,7 @@ impl Engine {
             sent_rt: None,
             sent_ss: None,
             sent_pk: None,
+            sent_dc: None,
             sent_ds: None,
             sent_quiet: None,
             sent_k: None,
@@ -535,6 +537,7 @@ impl Engine {
         self.sent_rt = None;
         self.sent_ss = None;
         self.sent_pk = None;
+        self.sent_dc = None;
         self.sent_ds = None;
         self.sent_quiet = None;
         self.sent_k = None;
@@ -993,6 +996,7 @@ impl Engine {
         let rt = self.settings.reset_time.code();
         let ss = self.settings.screensaver.minutes();
         let pk = u8::from(self.settings.tap_face);
+        let dc = self.settings.scenery.code();
         let ds = self.settings.display_sleep.code();
         let quiet = self.quiet_hours();
         let k = self.settings.buttons.press_codes();
@@ -1005,8 +1009,9 @@ impl Engine {
         // With the title clock off, the reset lines still need the time to
         // say when a reset falls: `lt`, in this computer's hour format.
         let reset_times = self.settings.reset_time != ResetTime::Countdown;
-        // So does the board's own clock screen.
-        let clock_screen = self.settings.buttons.any(crate::buttons::ButtonAction::NextScreen);
+        // So do the board's own clock screen and what follows the hour and
+        // the date.
+        let clock_screen = dc != 0 || self.settings.buttons.any(crate::buttons::ButtonAction::NextScreen);
         let reset_fields = (clock.is_none() && (reset_times || clock_screen))
             .then(|| clock_fields(ClockMode::Auto, utc(now), host.utc_offset_secs, host.prefers_12h))
             .flatten();
@@ -1017,6 +1022,7 @@ impl Engine {
             || self.sent_rt != Some(rt)
             || self.sent_ss != Some(ss)
             || self.sent_pk != Some(pk)
+            || self.sent_dc != Some(dc)
             || self.sent_ds != Some(ds)
             || self.sent_quiet != quiet
             || self.sent_k != Some(k)
@@ -1089,6 +1095,7 @@ impl Engine {
             p.rt = Some(rt);
             p.ss = Some(ss);
             p.pk = Some(pk);
+            p.dc = Some(dc);
             p.ds = Some(ds);
             if let Some(quiet) = quiet {
                 let (begins_in, ends_in) = quiet_countdown(quiet, utc(now), host.utc_offset_secs);
@@ -1167,6 +1174,9 @@ impl Engine {
         }
         if let Some(pk) = w.payload.pk {
             self.sent_pk = Some(pk);
+        }
+        if let Some(dc) = w.payload.dc {
+            self.sent_dc = Some(dc);
         }
         if let Some(ds) = w.payload.ds {
             self.sent_ds = Some(ds);
@@ -1316,7 +1326,7 @@ mod tests {
         assert_eq!(w.kind, WriteKind::Poll);
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","tf":24,"lt":1760000000,"ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         assert!(write(&mut e, T0 + 1).is_none());
     }
@@ -1338,7 +1348,7 @@ mod tests {
         let w = write(&mut e, T0).unwrap();
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","tf":24,"lt":1760000000,"ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // An account with the limit still wakes at its session reset.
         e.on_poll_results(T0 + 200, vec![(dir.clone(), Ok(reading(5)))]);
@@ -1357,7 +1367,7 @@ mod tests {
         assert_eq!(hb.kind, WriteKind::Heartbeat);
         assert_eq!(
             hb.payload.to_json(),
-            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","tf":24,"lt":1760000300,"c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // Three misses: stale, heartbeats stop so the device's freshness lapses.
         for i in 1..=3 {
@@ -2077,8 +2087,10 @@ mod tests {
         e.update_settings(settings("reset_time = time\nclock = 12\n"));
         let p = write(&mut e, T0 + 2).unwrap().payload;
         assert_eq!((p.t, p.lt, p.tf), (Some(T0 + 2), None, Some(12)));
-        // The countdown needs no time.
-        e.update_settings(settings("reset_time = countdown\n"));
+        // The countdown needs no time, with nothing that follows the hour.
+        e.update_settings(settings(
+            "reset_time = countdown\ngreeting = off\nevenings = off\nnight_sky = off\nspecial_days = off\nseason = off\n",
+        ));
         let p = write(&mut e, T0 + 3).unwrap().payload;
         assert_eq!((p.t, p.lt, p.tf, p.so, p.wo), (None, None, None, None, None));
         assert!(write(&mut e, T0 + 4).is_none());
@@ -2115,6 +2127,20 @@ mod tests {
         e.on_connected();
         let p = write(&mut e, T0 + 5).unwrap().payload;
         assert_eq!((p.ss, p.pk), (Some(2), Some(0)), "resent on a reconnect");
+    }
+
+    #[test]
+    fn scenery_goes_out_with_the_time_it_follows_and_when_it_changes() {
+        let mut e = Engine::new(settings(""));
+        e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
+        let p = write(&mut e, T0).unwrap().payload;
+        assert_eq!((p.dc, p.t, p.lt), (Some(31), None, Some(T0)));
+        e.update_settings(settings("season = winter\n"));
+        let w = write(&mut e, T0 + 2).expect("a new setting is sent right away");
+        assert_eq!((w.kind, w.payload.dc), (WriteKind::Event, Some(47)));
+        assert!(write(&mut e, T0 + 3).is_none());
+        e.on_connected();
+        assert_eq!(write(&mut e, T0 + 4).unwrap().payload.dc, Some(47), "resent on a reconnect");
     }
 
     #[test]
@@ -2234,7 +2260,7 @@ mod tests {
     fn clock_goes_out_when_it_changes() {
         let mut e = Engine::new(settings(""));
         e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
-        assert_eq!(write(&mut e, T0).unwrap().payload.tf, None, "off by default");
+        assert_eq!(write(&mut e, T0).unwrap().payload.t, None, "off by default");
         assert!(write(&mut e, T0 + 1).is_none(), "nothing new");
         e.update_settings(settings("clock = 24\n"));
         let w = write(&mut e, T0 + 2).expect("a new clock mode is sent right away");
@@ -2245,7 +2271,7 @@ mod tests {
         assert_eq!(write(&mut e, T0 + 4).expect("12h ↔ 24h too").payload.tf, Some(12));
         e.update_settings(settings("clock = off\n"));
         let w = write(&mut e, T0 + 5).expect("turning it off too");
-        assert_eq!((w.payload.t, w.payload.tf), (None, None));
+        assert_eq!((w.payload.t, w.payload.lt), (None, Some(T0 + 5)));
         assert!(write(&mut e, T0 + 6).is_none());
         e.update_settings(settings("clock = 12\n"));
         assert!(write(&mut e, T0 + 7).is_some());

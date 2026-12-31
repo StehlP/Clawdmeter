@@ -19,6 +19,7 @@
 #include "popup.h"
 #include "printer.h"
 #include "printer_screen.h"
+#include "scenery_view.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -154,7 +155,7 @@ static int free_bottom(const DisplayGeometry& g) {
 // Clawd's floor on the page shown, and his spot on it.
 static void stand_clawd(void) {
     if (page == PAGE_METERS || minimal_mode()) {
-        mascot_sign(nullptr);   // the status line says it
+        mascot_sign(director_greeting());   // an alert is in the status line
         mascot_stand(0, -1);
         performer_floor(-1);
         return;
@@ -188,6 +189,7 @@ static void build_clock(const DisplayGeometry& g) {
     lv_obj_align(date, LV_ALIGN_CENTER, 0, down + cell * CLOCK_ROWS / 2 + g.height / 10);
     shown_min = shown_day = -2;   // nothing drawn yet
     clock_update();
+    scenery_build(sheet, digits, date, !board_caps().round_panel);
 }
 
 static void row_read(int r, char* out, size_t n) {
@@ -297,6 +299,7 @@ static void build(void) {
 }
 
 void pages_rebuild(void) {
+    scenery_unbuild();
     if (sheet) lv_obj_delete(sheet);
     sheet = digits = date = nullptr;
     for (lv_obj_t*& r : rows) r = nullptr;
@@ -359,7 +362,7 @@ void pages_tick(void) {
     // Clawd's actors raise themselves on this screen. Taken off the pages, the
     // sheet stays over them, but for a scene a button asked for, or while he
     // holds up an alert.
-    mascot_sign(ui_alert_message());
+    mascot_sign(ui_alert_shown() ? ui_alert_message() : director_greeting());
     const bool playing = director_playing();
     if (clawd_on || ui_alert_shown() || mascot_in_attention()) {
         mascot_over(sheet);
@@ -368,7 +371,7 @@ void pages_tick(void) {
         if (lv_obj_get_index(sheet) < top - (playing ? 1 : 0)) lv_obj_move_foreground(sheet);
     }
     if (clawd_on || playing) performer_over(sheet);
-    if (page == PAGE_CLOCK) clock_update();
+    if (page == PAGE_CLOCK) { clock_update(); scenery_step(); }
     else if (page == PAGE_BOARD) board_update();
     else printer_update();
     stand_clawd();   // last: his spot follows what is written there

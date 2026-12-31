@@ -1,5 +1,6 @@
 #include "clawd_prefs.h"
 #include "pages.h"
+#include "scenery.h"
 #include "clawd_director.h"
 #include "clawd_policy.h"
 #include "ui.h"
@@ -28,6 +29,7 @@ static const int32_t BTN_DEFAULTS[BTN_GESTURE_COUNT][BTN_SLOT_COUNT] = BTN_DEFAU
 static int32_t btn_actions[BTN_GESTURE_COUNT][BTN_SLOT_COUNT] = BTN_DEFAULT_TABLE;
 static DisplaySleepMode display_sleep = DISPLAY_SLEEP_OFF;
 static ResetTimeMode reset_time = RESET_TIME_COUNTDOWN;
+static int scenery_opts = SCENERY_DEFAULT;
 
 // E-paper holds its picture: there is nothing to darken, so it keeps off.
 static bool display_sleep_apply(DisplaySleepMode mode) {
@@ -46,6 +48,7 @@ void clawd_prefs_init(void) {
     const ResetTimeMode reset = reset_time_mode_clamp(prefs.getUChar("reset_time", RESET_TIME_COUNTDOWN));
     const int saver = prefs.getUChar("ss_min", CLAWD_SCREENSAVER_DEFAULT_MIN);
     const bool tap = prefs.getUChar("tap_face", 1) != 0;
+    scenery_opts = scenery_clamp(prefs.getUChar("scenery", SCENERY_DEFAULT));
     const bool on_pages = prefs.getUChar("page_clawd", 1) != 0;
     const DisplaySleepMode sleep = display_sleep_mode_clamp(prefs.getUChar("disp_sleep", DISPLAY_SLEEP_OFF));
     for (int g = 0; g < BTN_GESTURE_COUNT; g++)
@@ -277,6 +280,26 @@ static void repaint(void) {
     clawd_anim_recolor();
     mascot_repaint();
     performer_repaint();
+}
+
+void scenery_opts_set(int opts) {
+    opts = scenery_clamp(opts);
+    if (opts == scenery_opts) return;
+    scenery_opts = opts;
+    save("scenery", (uint8_t)opts);
+    device_console().printf("Scenery: 0x%02x\n", opts);
+}
+
+int scenery_opts_get(void) { return scenery_opts; }
+
+void scenery_tick(void) {
+    struct tm t;
+    int fmt;
+    Scenery s;
+    scenery_at(scenery_opts, ui_wall_clock(&t, &fmt) ? &t : nullptr, &s);
+    if (!scenery_set(s)) return;
+    director_set_calm(s.calm);
+    if (!board_caps().mono_panel && theme_clawd_mood_set(s.clawd)) repaint();
 }
 
 void clawd_color_next(void) {
