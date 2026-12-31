@@ -37,6 +37,10 @@ static const char* const RESETS_UNDATED[]  = { "Expiry dates unknown", "Dates un
 // layout sizes it for three digits.
 #define FABLE_LABEL "%d%%"
 
+// The charge beside the battery icon (layout.cpp fit_batt_pct).
+#define BATT_PCT_TEXT   "%d%%"
+#define BATT_PCT_WIDEST "100%"
+
 // Status-line words every panel must fit (the whimsical verbs are skipped
 // when they don't): "<spinner> <word>…".
 static const char* const STATUS_TEXT_REQUIRED[] = {

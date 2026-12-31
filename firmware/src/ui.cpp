@@ -116,6 +116,9 @@ static lv_image_dsc_t ticket_dsc;
 
 // ---- Battery indicator (shared, on top) ----
 static lv_obj_t* battery_img;
+static lv_obj_t* battery_pct;           // the charge beside it, where L has room
+// The last battery reading, replayed by ui_relayout().
+static struct { int percent; bool charging, usb; bool set; } last_battery = { -1, false, false, false };
 static lv_obj_t* logo_img;
 static lv_image_dsc_t battery_dscs[6];  // empty, low, medium, full, charging, plug-zap (no battery)
 
@@ -717,10 +720,33 @@ void ui_set_pair_hint(PairHint hint) {
     apply_pair_text();
 }
 
+// Which of the layout's per-format header fonts applies now.
+static int title_fmt(void) { return clock_base_epoch > 0 && clock_fmt == 12 ? 1 : 0; }
+
+// The charge beside the battery icon: hidden while it's unknown (never a
+// made-up 0 %) and where this clock format leaves no room for it.
+static void draw_battery_pct(void) {
+    if (!battery_pct) return;
+    const int fmt = title_fmt();
+    const lv_font_t* f = L.batt_pct_font[fmt];
+    if (!f || last_battery.percent < 0) {
+        lv_obj_add_flag(battery_pct, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char text[8];
+    snprintf(text, sizeof(text), BATT_PCT_TEXT, last_battery.percent > 100 ? 100 : last_battery.percent);
+    lv_obj_set_style_text_font(battery_pct, f, 0);
+    lv_label_set_text(battery_pct, text);
+    lv_obj_set_pos(battery_pct, L.batt_pct_right - layout_text_width(f, text), L.batt_pct_y[fmt]);
+    lv_obj_clear_flag(battery_pct, LV_OBJ_FLAG_HIDDEN);
+}
+
 // The title's font follows the clock format (a 12-hour clock may need a
-// smaller one); hidden where the header has no room for it at all.
+// smaller one); hidden where the header has no room for it at all. The
+// battery's charge follows with it.
 static void apply_title_font(void) {
-    const int fmt = clock_base_epoch > 0 && clock_fmt == 12 ? 1 : 0;
+    draw_battery_pct();
+    const int fmt = title_fmt();
     const lv_font_t* f = L.title_font[fmt];
     if (!f) {
         lv_obj_add_flag(lbl_title, LV_OBJ_FLAG_HIDDEN);
@@ -911,6 +937,9 @@ void ui_init(void) {
         battery_img = nullptr;
     } else {
         themed_icon(battery_img, TH_TEXT);   // white by default; readable on a light theme
+        battery_pct = lv_label_create(scr);
+        themed_text(battery_pct, TH_TEXT);
+        draw_battery_pct();
     }
 
     // Corner mascot in the old logo slot. The still Clawd is shorter than the
@@ -1417,9 +1446,6 @@ void ui_update_ble_status(ble_state_t state, const char* name, const char* mac) 
     update_view_state();
 }
 
-// The last battery reading, replayed by ui_relayout().
-static struct { int percent; bool charging, usb; bool set; } last_battery = { -1, false, false, false };
-
 void ui_update_battery(int percent, bool charging, bool usb_power) {
     last_battery = { percent, charging, usb_power, true };
     if (!battery_img) return;
@@ -1441,6 +1467,7 @@ void ui_update_battery(int percent, bool charging, bool usb_power) {
     }
     lv_image_set_src(battery_img, &battery_dscs[idx]);
     apply_battery_visibility();
+    draw_battery_pct();
 }
 
 // The alert on the status line, kept so ui_relayout() can put it back.
@@ -1483,6 +1510,7 @@ void ui_relayout(void) {
     n_themed = 0;
     // Built only on some paths: null them so nothing reaches a deleted widget.
     battery_img = nullptr;
+    battery_pct = nullptr;
     logo_img = nullptr;
     panel_session = panel_weekly = nullptr;
     lbl_session_pct_sym = lbl_spending_desc = lbl_spending_status = nullptr;

@@ -211,6 +211,7 @@ static const Design ROW = {
 static const Design* const DESIGNS[] = { &LARGE, &COMPACT, &MEDIUM, &SMALL, &ROW };
 
 #define TITLE_GAP   4   // title keeps this far from the logo and the battery
+#define BATT_PCT_GAP 2  // the charge to the icon, whose art has its own margin
 #define PILL_GAP    4   // the percentage keeps this far from its pill
 #define ROUND_INSET 6   // content keeps this far inside a round panel's edge
 
@@ -641,6 +642,35 @@ static void fit_fable(Layout& L) {
     L.fable_gap = (int16_t)(2 * layout_text_width(L.reset_font, " "));
 }
 
+// ─── The battery's charge ────────────────────────────────────────────────────
+
+// Fonts the charge steps down through, largest first.
+static const lv_font_t* const BATT_PCT_FONTS[] = {
+    &font_styrene_20, &font_styrene_16, &font_styrene_14, &font_styrene_12,
+};
+
+// The charge between the title (the corner Clawd where that's hidden) and the
+// battery, its digits no taller than a third of the icon (its body is half),
+// so it reads as the icon's caption. Worked out after the title, which it
+// never moves.
+static void fit_batt_pct(Layout& L) {
+    L.batt_pct_right = L.batt_x - BATT_PCT_GAP;
+    for (int fmt = 0; fmt < 2; fmt++) {
+        const lv_font_t* title = L.title_font[fmt];
+        const int16_t left = title ? L.title_cx + (widest_clock(title, fmt == 1) + 1) / 2
+                                   : L.logo_x + logo_w(L);
+        const int16_t room = L.batt_pct_right - left - TITLE_GAP;
+        L.batt_pct_font[fmt] = nullptr;
+        L.batt_pct_y[fmt] = L.batt_y;
+        for (const lv_font_t* f : BATT_PCT_FONTS) {
+            if (cap_h(f) > batt_w(L) / 3 || layout_text_width(f, BATT_PCT_WIDEST) > room) continue;
+            L.batt_pct_font[fmt] = f;
+            L.batt_pct_y[fmt] = L.batt_y + batt_w(L) / 2 - (line_h(f) - f->base_line - cap_h(f) / 2);
+            break;
+        }
+    }
+}
+
 Layout layout_compute(const LayoutShape& shape) {
     Layout L = {};
     L.w = shape.w;
@@ -667,6 +697,7 @@ Layout layout_compute(const LayoutShape& shape) {
         fit_height(L, *c);
     }
     fit_title(L, *c);
+    fit_batt_pct(L);
     fit_pairing(L, *d);
     fit_period(L);
     fit_resets(L);

@@ -131,6 +131,22 @@ static void check_title(const char* text) {
     check_apart("title vs battery", t, battery());
 }
 
+// The charge beside the battery at its widest, as ui.cpp draws it.
+static void check_batt_pct(int fmt) {
+    const lv_font_t* f = L.batt_pct_font[fmt];
+    if (!f) return;
+    const int w = text_w(f, BATT_PCT_WIDEST);
+    const Box b = { L.batt_pct_right - w, L.batt_pct_y[fmt], w, line_h(f) };
+    check_on_glass("battery charge", b);
+    check_apart("battery charge vs battery", b, battery());
+    check_apart("battery charge vs corner Clawd", b, logo_art());
+    for (int i = 0; i < 2; i++) check_apart("battery charge vs card", b, card(i));
+    if (const lv_font_t* t = L.title_font[fmt]) {
+        const int tw = widest_clock(t, fmt == 1);
+        check_apart("battery charge vs title", b, { L.title_cx - tw / 2, 0, tw, P->h });
+    }
+}
+
 static void check_resets_card(void);
 
 // The Fable label beside a reset line, as ui.cpp places it: for every reset
@@ -172,6 +188,7 @@ static void check_panel(const Panel& p) {
     check_apart("corner Clawd vs battery", logo_art(), battery());
     for (title_fmt = 0; title_fmt < 2; title_fmt++)
         if (L.title_font[title_fmt]) each_title(title_fmt == 1, check_title);
+    for (int fmt = 0; fmt < 2; fmt++) check_batt_pct(fmt);
     if (p.w >= 200 && !L.title_font[0]) fail("no room for the title", { 0, 0, p.w, 0 });
 
     // Cards: on the glass, apart, below the header, above the status line.
@@ -286,6 +303,8 @@ static void test_large_480x480(void) {
     TEST_ASSERT_EQUAL_INT16(30, L.title_y[0]);  TEST_ASSERT_EQUAL_INT16(256, L.title_cx);
     TEST_ASSERT_EQUAL_INT16(20, L.logo_x);      TEST_ASSERT_EQUAL_INT16(20, L.logo_y);
     TEST_ASSERT_EQUAL_INT16(412, L.batt_x);     TEST_ASSERT_EQUAL_INT16(30, L.batt_y);
+    TEST_ASSERT_EQUAL_PTR(&font_styrene_20, L.batt_pct_font[0]);
+    TEST_ASSERT_NULL(L.batt_pct_font[1]);       // the 12-hour clock takes the room
     TEST_ASSERT_EQUAL_PTR(&font_mono_32, L.status_font);
     TEST_ASSERT_EQUAL_INT16(-15, L.status_y);   TEST_ASSERT_EQUAL_INT16(440, L.status_w);
     TEST_ASSERT_EQUAL_PTR(&font_styrene_48, L.pair_font[0]);

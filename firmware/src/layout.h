@@ -30,6 +30,12 @@ struct Layout {
     int16_t logo_x, logo_y;          // Clawd slot, top-left
     int16_t batt_w;                  // battery icon size: LAYOUT_BATT_W, _MID or _SMALL
     int16_t batt_x, batt_y;          // battery icon, top-left
+    // The charge ("87%") left of the icon, per clock format like title_font:
+    // the largest font that fits beside that format's widest title, never
+    // moving or shrinking the title. NULL: no room, the icon stands alone.
+    const lv_font_t* batt_pct_font[2];
+    int16_t batt_pct_y[2];           // its top, digits centred on the icon
+    int16_t batt_pct_right;          // its right edge
     int16_t title_cx;                // title centre x
     // Per clock format, the largest title font that fits between the logo
     // and the battery, and its top edge (a smaller font sits on the same
