@@ -51,6 +51,7 @@ static const char* initialized;
 #include "board_presets.def"
 #undef PRESET
 
+namespace waveshare_amoled_216 { void board_power_off() {} }
 namespace waveshare_lcd_4 { bool io_expander_has_battery() { return true; } }
 namespace waveshare_lcd_154 { uint8_t imu_hal_fixed_quadrant(uint8_t) { return 3; } }
 namespace waveshare_amoled_18 { const char* board_hal_rev() { return "test"; } }

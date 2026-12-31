@@ -2,6 +2,7 @@
 //! sender asks for cropped and scaled to the board's size and cut into JPEG
 //! strips. Pictures stay in memory; none is saved.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -30,38 +31,43 @@ const STRIP_EVERY: Duration = Duration::from_secs(4);
 /// above what the video's compression makes of a still view.
 const CHANGE: u32 = 5;
 
-/// Hands the newest picture from the camera's thread to the sender. Only a
-/// picture that is asked for is scaled and compressed.
+/// Pictures held for the sender: the printer sends its few a second in bursts.
+const HELD: usize = 2;
+
+/// Hands pictures from the camera's thread to the sender, in order. Only one
+/// there is room for is scaled and compressed.
 #[derive(Debug, Default)]
 pub struct View {
     wanted: AtomicBool,
     start_over: AtomicBool,
-    picture: Mutex<Option<Picture>>,
+    pictures: Mutex<VecDeque<Picture>>,
 }
 
 impl View {
-    /// Ask for the next picture (once it is taken, the one after).
+    /// Ask for the next pictures, as many as there is room for.
     pub fn want(&self) {
-        if self.picture.lock().is_ok_and(|p| p.is_none()) {
+        if self.pictures.lock().is_ok_and(|p| p.len() < HELD) {
             self.wanted.store(true, Ordering::Release);
         }
     }
 
-    /// It, once it's there.
+    /// The next one, once it's there.
     pub fn take(&self) -> Option<Picture> {
-        self.picture.lock().ok()?.take()
+        self.pictures.lock().ok()?.pop_front()
     }
 
     /// The board missed something: the next picture has every strip.
     pub fn start_over(&self) {
         self.start_over.store(true, Ordering::Release);
-        self.take();
+        if let Ok(mut p) = self.pictures.lock() {
+            p.clear();
+        }
     }
 
     fn put(&self, picture: Picture) {
-        self.wanted.store(false, Ordering::Release);
-        if let Ok(mut p) = self.picture.lock() {
-            *p = Some(picture);
+        if let Ok(mut p) = self.pictures.lock() {
+            p.push_back(picture);
+            self.wanted.store(p.len() < HELD, Ordering::Release);
         }
     }
 }
@@ -437,9 +443,12 @@ mod tests {
         v.want();
         let p = Picture { strips: 1, changed: vec![Strip { index: 0, jpeg: vec![1] }] };
         v.put(p.clone());
+        assert!(v.wanted.load(Ordering::Relaxed), "room for the second of a burst");
+        v.put(Picture { strips: 2, ..p.clone() });
         v.want();
-        assert!(!v.wanted.load(Ordering::Relaxed), "one is waiting already");
-        assert_eq!(v.take(), Some(p.clone()));
+        assert!(!v.wanted.load(Ordering::Relaxed), "two are waiting already");
+        assert_eq!(v.take(), Some(p.clone()), "in order");
+        assert_eq!(v.take().map(|p| p.strips), Some(2));
         assert_eq!(v.take(), None);
         v.put(p);
         v.start_over();

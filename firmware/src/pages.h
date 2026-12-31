@@ -5,8 +5,8 @@
 // the meters, a large clock with the date, the board's own state (battery,
 // Bluetooth, version) and, while the app has a 3D printer set, its print and
 // its camera (printer_screen.h): one stop, which a sideways swipe swaps, or two
-// without touch. The one shown stays until the next press or
-// an alert. An opaque sheet over the meters, under the top layer (his face,
+// without touch. The one shown stays until the next press; an
+// alert shows over it, on a sign Clawd holds up (mascot_sign). An opaque sheet over the meters, under the top layer (his face,
 // a button's bar, the update screen). Clawd stands on every one, on the bottom
 // edge of the screen or on the printer's bar, unless
 // a button took him off them (BTN_KIND_CLAWD_PAGES): then the sheet covers him too.
@@ -14,7 +14,7 @@
 enum Page : uint8_t { PAGE_METERS, PAGE_CLOCK, PAGE_BOARD, PAGE_PRINT, PAGE_CAMERA, PAGE_COUNT };
 
 void pages_next(void);
-void pages_home(void);      // back to the meters: an alert, or Clawd asked for by a button
+void pages_home(void);      // back to the meters: Clawd asked for by a button, in his seat
 Page pages_shown(void);
 void pages_set_clawd(bool on);   // Clawd on the other screens; clawd_prefs.cpp keeps it
 bool pages_clawd(void);

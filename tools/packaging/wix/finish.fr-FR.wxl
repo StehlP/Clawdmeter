@@ -2,4 +2,8 @@
 <WixLocalization Culture="fr-FR" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
   <String Id="OpenApp" Value="Ouvrir Clawdmeter" />
   <String Id="ExitDialogTitle" Overridable="no" Value="{\WixUI_Font_Bigger}Installation terminée" />
+  <String Id="InUseWindow" Value="Installation de Clawdmeter" />
+  <String Id="InUseTitle" Value="{\WixUI_Font_Title}Un programme ouvert bloque l'installation" />
+  <String Id="InUseText" Value="Rien n'a été installé. Fermez vous-même les programmes de cette liste, puis relancez l'installateur. Pour Clawdmeter : clic droit sur son icône près de l'horloge, puis Quit Clawdmeter." />
+  <String Id="InUseExit" Value="Fermer" />
 </WixLocalization>

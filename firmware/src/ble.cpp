@@ -296,6 +296,12 @@ public:
         }
     }
 
+    bool any(void) const {
+        for (uint16_t h : handles)
+            if (h != CONN_HANDLE_NONE) return true;
+        return false;
+    }
+
     // False if a subscribed peer didn't take it (no buffer free), to retry.
     bool send(NimBLECharacteristic* chr, const uint8_t* report, size_t len) const {
         bool ok = true;
@@ -382,6 +388,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
         if (latency_fix_spent == info.getConnHandle()) latency_fix_spent = CONN_HANDLE_NONE;
         kbd_subscribers.drop(info.getConnHandle());
         consumer_subscribers.drop(info.getConnHandle());
+        if (printer_conn == info.getConnHandle()) printer_conn = CONN_HANDLE_NONE;
         ota_on_disconnect(info.getConnHandle());
         tx_subscribers.drop(info.getConnHandle());
         device_console().printf("BLE: disconnected (reason=%d, remaining=%u)\n",
@@ -835,7 +842,11 @@ void ble_send_camera(int w, int h) {
     if (w > 0) snprintf(msg, sizeof(msg), "{\"cam\":[%d,%d,%u]}", w, h, printer_mtu);
     else snprintf(msg, sizeof(msg), "{\"cam\":0}");
     tx_char->setValue(msg);
-    tx_send_event();
+    // The app that sends the printer listens, whatever became of its subscription.
+    if (!tx_subscribers.any() && printer_conn != CONN_HANDLE_NONE)
+        tx_char->notify((const uint8_t*)msg, strlen(msg), printer_conn);
+    else
+        tx_send_event();
 }
 
 void ble_send_camera_ack(uint8_t frame, uint8_t strip, uint32_t decode_ms, uint32_t gap_ms) {

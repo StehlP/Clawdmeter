@@ -6,8 +6,18 @@
 #include "hal/board_caps.h"
 #include "display_geometry.h"
 #include <Arduino.h>
+#include <stdio.h>
 #include <string.h>
 #include <esp_heap_caps.h>
+#include "theme.h"
+
+LV_FONT_DECLARE(font_styrene_48);
+LV_FONT_DECLARE(font_styrene_28);
+LV_FONT_DECLARE(font_styrene_24);
+LV_FONT_DECLARE(font_styrene_20);
+LV_FONT_DECLARE(font_styrene_16);
+LV_FONT_DECLARE(font_styrene_14);
+LV_FONT_DECLARE(font_styrene_12);
 
 // ─── Sprites ─────────────────────────────────────────────────────────────────
 static lv_obj_t*      img = NULL;        // corner Clawd
@@ -21,7 +31,7 @@ static lv_image_dsc_t big_dsc;
 static int cell = 3, slot_x = 0, feet_y = 0, screen_w = 480, screen_h = 480;
 static bool round_panel = false;
 static int lurk_cell = 8, lurk_feet_y = 384;
-static int home_x = 0, home_feet = 0, lurk_home = 384;   // on the meters (mascot_stand)
+static int home_x = 0, home_feet = 0, lurk_home = 384, big_home = 420;   // on the meters (mascot_stand)
 static int big_cell = 12, big_x0 = 0, big_feet_y = 420;
 
 // ─── State ───────────────────────────────────────────────────────────────────
@@ -128,12 +138,117 @@ static void show(lv_obj_t* o, bool on) {
 static int  left_edge(int y)  { int a, b; panel_row_span(screen_w, screen_h, round_panel, y, &a, &b); return a; }
 static int  right_edge(int y) { int a, b; panel_row_span(screen_w, screen_h, round_panel, y, &a, &b); return b; }
 
+// ─── The sign ────────────────────────────────────────────────────────────────
+static const lv_font_t* const SIGN_FONTS[] = { &font_styrene_48, &font_styrene_28, &font_styrene_24,
+                                               &font_styrene_20, &font_styrene_16, &font_styrene_14, &font_styrene_12 };
+static const char* const SIGN_POSE = "pointing";     // opens with both hands up...
+static const uint16_t SIGN_UP = 4, SIGN_FROM = 1, SIGN_TO = 10;   // ...from here to there
+static lv_obj_t* sign = NULL;
+static char      sign_text[80] = "";
+static int       sign_cell = 0;        // the size it was made for
+
+// The longest word's width: a line is never narrower, so none is cut in two.
+static int sign_word(const lv_font_t* f) {
+    char word[sizeof(sign_text)];
+    int widest = 0;
+    for (const char* p = sign_text; *p;) {
+        const size_t n = strcspn(p, " ");
+        memcpy(word, p, n);
+        word[n] = '\0';
+        lv_point_t s;
+        lv_text_get_size(&s, word, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (s.x > widest) widest = s.x;
+        p += n;
+        while (*p == ' ') p++;
+    }
+    return widest + 1;
+}
+
+static lv_obj_t* sign_make(int c, int feet) {
+    lv_obj_t* o = lv_obj_create(lv_obj_get_parent(img));
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    const int edge = c > 4 ? c / 2 : 2, pad = c * 3 / 2 > 4 ? c * 3 / 2 : 4;
+    // The largest words that fit above his hands and across, on two lines at most.
+    const int wide = screen_w * (round_panel ? 6 : 8) / 10 - 2 * (pad + edge);
+    const int high = feet - 21 * c - 2 * edge - pad;
+    const lv_font_t* f = SIGN_FONTS[0];
+    lv_point_t size = { 0, 0 };
+    for (const lv_font_t* g : SIGN_FONTS) {
+        f = g;
+        const int line = lv_font_get_line_height(g);
+        if (line > 5 * c + 8) continue;         // no larger than he is
+        int across = sign_word(g) > 20 * c ? sign_word(g) : 20 * c;
+        if (across > wide) across = wide;
+        lv_text_get_size(&size, sign_text, g, 0, 0, across, LV_TEXT_FLAG_NONE);
+        if (sign_word(g) <= wide && size.y <= high && size.y <= 2 * line) break;
+    }
+    if (size.y > 2 * lv_font_get_line_height(f)) size.y = 2 * lv_font_get_line_height(f);
+    lv_obj_set_size(o, size.x + 2 * (pad + edge), size.y + pad + 2 * edge);
+    lv_obj_set_style_bg_color(o, THEME_TEXT, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(o, THEME_DIM, 0);
+    lv_obj_set_style_border_width(o, edge, 0);
+    lv_obj_t* l = lv_label_create(o);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, THEME_BG, 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_size(l, size.x + 2, size.y);
+    lv_label_set_text(l, sign_text);
+    lv_obj_center(l);
+    return o;
+}
+
+// It rests on the top of the frame just drawn: his hands, or his head as he walks.
+static void sign_follow(lv_obj_t* on, const ClawdAnim* a, uint16_t f, bool mirror, int c, int px, int feet) {
+    if (!sign_text[0] || !a) return;
+    if (sign && sign_cell != c) {
+        lv_obj_delete(sign);
+        sign = NULL;
+    }
+    if (!sign) {
+        sign = sign_make(c, feet);
+        sign_cell = c;
+        lv_obj_update_layout(sign);
+    }
+    const uint8_t* src = clawd_frame(a, f);
+    int top = 0;
+    while (top < a->h - 1) {
+        int gx = 0;
+        while (gx < a->w && !src[top * a->w + gx]) gx++;
+        if (gx < a->w) break;
+        top++;
+    }
+    const int body = 27 - a->ox;       // his middle on the shared stage
+    const int w = lv_obj_get_width(sign);
+    int sx = px + (mirror ? a->w - body : body) * c - w / 2;
+    if (mode == M_SEATED || mode == M_SEAT_ATTN) {
+        if (sx + w > screen_w - 2) sx = screen_w - 2 - w;
+        if (sx < 2) sx = 2;
+    }
+    lv_obj_set_pos(sign, sx, feet - (a->h - top - 1) * c - lv_obj_get_height(sign));
+    show(sign, !lv_obj_has_flag(on, LV_OBJ_FLAG_HIDDEN));
+    if (lv_obj_get_index(sign) != lv_obj_get_index(on) - 1) {
+        lv_obj_move_foreground(sign);
+        lv_obj_move_foreground(on);
+    }
+}
+
 static void draw_corner(void) {
-    render(anim, frame, facing < 0, &dsc, buf, img, cell, x, feet_y);
+    const ClawdAnim* a = anim;
+    uint16_t f = frame;
+    if (sign_text[0] && mode == M_SEATED && clawd_anim(SIGN_POSE)) {
+        a = clawd_anim(SIGN_POSE);
+        f = SIGN_UP;
+    }
+    render(a, f, facing < 0, &dsc, buf, img, cell, x, feet_y);
+    sign_follow(img, a, f, facing < 0, cell, x, feet_y);
 }
 static void draw_big(void) {
     render(anim, frame, mode == M_BIG_OUT, &big_dsc, big_buf, big_img,
            big_cell, big_x0 + anim->ox * big_cell + big_dx, big_feet_y);
+    sign_follow(big_img, anim, frame, mode == M_BIG_OUT, big_cell, big_x0 + anim->ox * big_cell + big_dx, big_feet_y);
 }
 static void draw_lurk(void) {
     // He left stage left, so he peeks in from the RIGHT edge — mirrored (the
@@ -208,7 +323,7 @@ static void big_enter(void) {
 
 static void seat_attention(void) {
     big_act = 0;
-    start_frames(clawd_anim("waving"));
+    start_frames(clawd_anim(sign_text[0] ? SIGN_POSE : "waving"));
     speed = 100;
     facing = +1;
     x = slot_x;
@@ -258,6 +373,7 @@ lv_obj_t* mascot_create(lv_obj_t* parent, int sx, int feet, int c) {
     const ClawdAnim* lurk = clawd_anim("lurking");
     if (lurk) lurk_feet_y = ((SPLASH_GRID - CLAWD_ART_H) / 2 + lurk->oy + lurk->h) * lurk_cell;
     lurk_home = lurk_feet_y;
+    big_home = big_feet_y;
     size_t big_bytes = 0;
     static const char* const BIG[] = { "lurking", "walking", "waving", "pointing" };
     for (const char* n : BIG) {
@@ -298,7 +414,9 @@ lv_obj_t* mascot_create(lv_obj_t* parent, int sx, int feet, int c) {
 void mascot_destroy(void) {
     if (big_img) lv_obj_delete(big_img);
     if (img) lv_obj_delete(img);
-    img = big_img = NULL;
+    if (sign) lv_obj_delete(sign);
+    img = big_img = sign = NULL;
+    sign_text[0] = '\0';
     // Back to a seated, attention-free state; mascot_create() seats him.
     mode = M_SEATED;
     anim = NULL;
@@ -429,6 +547,20 @@ void mascot_over(lv_obj_t* under) {
     lv_obj_t* const actors[] = { img, big_img };
     for (lv_obj_t* o : actors)
         if (o && lv_obj_get_index(o) < lv_obj_get_index(under)) lv_obj_move_foreground(o);
+    if (sign && lv_obj_get_index(sign) < lv_obj_get_index(under)) mascot_repaint();   // right behind him again
+}
+
+void mascot_sign(const char* text) {
+    if (!img) return;
+    char want[sizeof(sign_text)] = "";
+    // A sign is read at a glance.
+    if (text) snprintf(want, sizeof(want), "%s", strcmp(text, "Claude is done!") == 0 ? "Done!" : text);
+    if (strcmp(want, sign_text) == 0) return;
+    memcpy(sign_text, want, sizeof(sign_text));
+    if (sign) lv_obj_delete(sign);
+    sign = NULL;
+    if (mode == M_BIG_ACT || mode == M_SEAT_ATTN) start_frames(clawd_anim(sign_text[0] ? SIGN_POSE : "waving"));
+    mascot_repaint();
 }
 
 bool mascot_size(int* w, int* h) {
@@ -440,13 +572,14 @@ bool mascot_size(int* w, int* h) {
 
 void mascot_stand(int sx, int feet) {
     if (!img) return;
-    const int lurk = feet < 0 ? lurk_home : feet;
+    const int lurk = feet < 0 ? lurk_home : feet, big = feet < 0 ? big_home : feet;
     if (feet < 0) { sx = home_x; feet = home_feet; }
-    const bool along = feet == feet_y && lurk == lurk_feet_y;
+    const bool along = feet == feet_y && lurk == lurk_feet_y && big == big_feet_y;
     if (along && (mode == M_ACT || abs(sx - slot_x) < 8 * cell)) return;   // an act ends first
     slot_x = sx;
     feet_y = feet;
     lurk_feet_y = lurk;
+    big_feet_y = big;
     switch (mode) {
     case M_WALK:
         if (after == AFTER_SEAT) walk_target = slot_x;
@@ -460,7 +593,10 @@ void mascot_stand(int sx, int feet) {
         x = slot_x;
         draw_corner();
         break;
-    default:   // out of sight, or the attention Clawd, who has his own spot
+    case M_BIG_IN: case M_BIG_ACT: case M_BIG_OUT:
+        draw_big();
+        break;
+    default:   // out of sight
         break;
     }
 }
@@ -512,7 +648,8 @@ void mascot_attention(bool on, bool to_seat) {
         if (mode == M_AWAY)              big_enter();
         else if (mode == M_LURK)       { show(big_img, false); big_enter(); }
         else if (mode == M_BIG_OUT)      mode = M_BIG_IN;          // was leaving: turn around
-        else                             walk_to(off_left_x(), 200, AFTER_BIG);
+        else   // on the other screens he starts further from the edge: faster, for the same wait
+            walk_to(off_left_x(), x > screen_w / 6 ? 700 : 200, AFTER_BIG);
     } else {
         if (mode == M_WALK && after == AFTER_BIG) {               // hadn't left yet
             if (attn_to_seat) walk_to(slot_x, 200, AFTER_SEAT);
@@ -559,20 +696,24 @@ void mascot_tick(void) {
         seated_tick(now);
         return;
     }
+    if (sign && (mode == M_AWAY || mode == M_LURK)) show(sign, false);
     if (mode == M_AWAY || mode == M_HELD) return;
 
     const ClawdAnim* a = anim;
-    if (now - frame_started < clawd_hold(a, frame, speed)) return;
+    if (now - frame_started < clawd_hold(a, frame, sign_text[0] && (mode == M_BIG_ACT || mode == M_SEAT_ATTN) ? 60 : speed)) return;
     frame_started = now;
 
     const bool walking = mode == M_WALK || mode == M_BIG_IN || mode == M_BIG_OUT;
     uint16_t next = frame + 1;
     if (walking && frame == a->loop_end) next = a->loop_start;   // hold the gait loop
 
+    // With a sign he only holds it up, dipping it now and then.
+    if (sign_text[0] && (mode == M_BIG_ACT || mode == M_SEAT_ATTN) && next > SIGN_TO) next = SIGN_FROM;
+
     if (next >= a->frame_count) {
         if (mode == M_BIG_ACT || mode == M_SEAT_ATTN) {   // wave, point, wave, ...
             big_act ^= 1;
-            start_frames(clawd_anim(big_act ? "pointing" : "waving"));
+            start_frames(clawd_anim(big_act || sign_text[0] ? "pointing" : "waving"));
             speed = 100;
             if (mode == M_BIG_ACT) draw_big();
             else                   draw_corner();
@@ -607,7 +748,7 @@ void mascot_tick(void) {
                 big_dx = 0;
                 big_act = 0;
                 mode = M_BIG_ACT;
-                start_frames(clawd_anim("waving"));
+                start_frames(clawd_anim(sign_text[0] ? SIGN_POSE : "waving"));
                 speed = 100;
                 draw_big();
                 return;

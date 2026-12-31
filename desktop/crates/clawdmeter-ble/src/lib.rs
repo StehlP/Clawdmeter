@@ -458,6 +458,47 @@ pub fn device_event(uuid: Uuid, value: &[u8]) -> Option<DeviceEvent> {
     }
 }
 
+/// Whether the board still answers. It acks every payload, so a link whose
+/// writes land and that hears nothing has lost its notifications, though the
+/// OS calls it connected: the camera, taps and buttons no longer arrive.
+#[derive(Debug, Default)]
+pub struct Hearing {
+    /// It answered since the last time this link was given up.
+    heard: bool,
+    unanswered: u32,
+    since: i64,
+}
+
+impl Hearing {
+    /// A payload landed.
+    pub fn wrote(&mut self, now: i64) {
+        if self.unanswered == 0 {
+            self.since = now;
+        }
+        self.unanswered += 1;
+    }
+
+    /// Something came from the board.
+    pub fn heard(&mut self) {
+        *self = Hearing { heard: true, ..Hearing::default() };
+    }
+
+    /// A new link: nothing is owed on it yet.
+    pub fn new_link(&mut self) {
+        self.unanswered = 0;
+    }
+
+    /// Two payloads and 15 s without a word. Said once, until it answers
+    /// again: a board that can't be heard isn't reconnected forever.
+    pub fn deaf(&mut self, now: i64) -> bool {
+        let deaf = self.heard && self.unanswered >= 2 && now - self.since >= 15;
+        if deaf {
+            *self = Hearing::default();
+        }
+        deaf
+    }
+}
+
 /// An open GATT link.
 pub struct DeviceLink {
     peripheral: Peripheral,
@@ -1530,6 +1571,29 @@ mod tests {
         assert_eq!(w.len(), 3);
         answered(&mut w, (1, 3));
         assert_eq!(w, [(2, 0)]);
+    }
+
+    #[test]
+    fn a_link_that_hears_nothing_is_given_up_once() {
+        let mut h = Hearing::default();
+        h.wrote(0);
+        h.wrote(60);
+        assert!(!h.deaf(60), "this board never answered: not a sign");
+        h.heard();
+        h.wrote(100);
+        assert!(!h.deaf(130), "one lost answer");
+        h.wrote(101);
+        assert!(h.deaf(130));
+        h.new_link();
+        h.wrote(140);
+        h.wrote(200);
+        assert!(!h.deaf(260), "once, until it answers");
+        h.heard();
+        h.wrote(300);
+        h.wrote(301);
+        assert!(!h.deaf(305), "the answers may be on their way");
+        h.heard();
+        assert!(!h.deaf(400));
     }
 
     #[test]

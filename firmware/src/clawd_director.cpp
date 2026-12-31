@@ -709,6 +709,9 @@ static void run_run_home(uint32_t now) {
 static void run_attention(uint32_t now) {
     if (step == 0) {
         if (attn_anim_running(now)) {
+            // Hidden on this page: no walk out of his seat to wait for.
+            if (!mascot_in_attention() && pages_shown() != PAGE_METERS && !pages_clawd() && performer_available())
+                mascot_place_away();
             mascot_attention(true);
         } else {
             if (!attn_anim_done) {            // the animation is over (or off): home to his seat

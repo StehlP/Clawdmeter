@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use clawdmeter_ble::{
-    should_wake, AddressCache, Bluetooth, DeviceEvent, DeviceEvents, DeviceInfo, DeviceLink, LinkError, LinkOptions,
-    Reconnect, Sighting, UpdateError, UpdateProgress, MAX_WRITE,
+    should_wake, AddressCache, Bluetooth, DeviceEvent, DeviceEvents, DeviceInfo, DeviceLink, Hearing, LinkError,
+    LinkOptions, Reconnect, Sighting, UpdateError, UpdateProgress, MAX_WRITE,
 };
 use clawdmeter_core::attention::AttentionInbox;
 use clawdmeter_core::backoff;
@@ -526,6 +526,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
     let mut scripts = Scripts::new(&paths);
     let mut printer = Printer::default();
     let mut link: Option<DeviceLink> = None;
+    let mut hearing = Hearing::default();
     let mut device_events: Option<DeviceEvents> = None;
     let mut connecting: Option<JoinHandle<ConnectResult>> = None;
     let mut polling: Option<JoinHandle<PollResults>> = None;
@@ -660,6 +661,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
         // ---- slow clock ----
         if let Some(rx) = device_events.as_mut() {
             while let Ok(ev) = rx.try_recv() {
+                hearing.heard();
                 match ev {
                     DeviceEvent::Refresh => {
                         log::info!("refresh requested by device");
@@ -767,6 +769,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                     link_state = LinkState::Connected { key: l.key().to_owned(), name: l.name().map(str::to_owned) };
                     link = Some(l);
                     device_events = Some(rx);
+                    hearing.new_link();
                     reconnect.connected();
                     not_found_since = None;
                     inbox.reset();
@@ -831,6 +834,17 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                     reconnect.retry_in(now, 2);
                 }
             }
+        }
+
+        if update.is_none() && link.is_some() && hearing.deaf(now) {
+            log::warn!("the board takes writes but nothing comes back; reconnecting");
+            if let Some(l) = link.take() {
+                l.close().await;
+            }
+            device_events = None;
+            device = None;
+            link_state = LinkState::Searching;
+            reconnect.retry_in(now, 2);
         }
 
         // ---- firmware update ----
@@ -919,6 +933,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                 match l.write(&bytes).await {
                     Ok(()) => {
                         engine.mark_written(now, &w);
+                        hearing.wrote(now);
                         last_write_at = Some(now);
                     }
                     Err(e) => {

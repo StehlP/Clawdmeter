@@ -48,6 +48,10 @@ bool mascot_lurk(void);              // QA: start a lurk trip now (seated, PSRAM
 void mascot_place_away(void);        // off screen now (a curtain is covering)
 // Raise him over `under` (a page, pages.h), where he isn't already.
 void mascot_over(lv_obj_t* under);
+// A sign he holds up over his head with these words, whichever size he is;
+// NULL takes it away. Drawn from LVGL shapes behind the official art: his
+// raised hands (`pointing` before he points) hold its lower edge.
+void mascot_sign(const char* text);
 // How large he stands; false without a corner sprite.
 bool mascot_size(int* w, int* h);
 // Where he stands: `x` his left side, `feet` the floor he walks along, for the

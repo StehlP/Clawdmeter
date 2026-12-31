@@ -154,6 +154,7 @@ static int free_bottom(const DisplayGeometry& g) {
 // Clawd's floor on the page shown, and his spot on it.
 static void stand_clawd(void) {
     if (page == PAGE_METERS || minimal_mode()) {
+        mascot_sign(nullptr);   // the status line says it
         mascot_stand(0, -1);
         performer_floor(-1);
         return;
@@ -312,8 +313,7 @@ static bool page_exists(Page p) {
 }
 
 void pages_next(void) {
-    // The alert is on the meters: its message stays in sight.
-    if (minimal_mode() || ui_alert_shown()) return;
+    if (minimal_mode()) return;
     // The printer's two are one stop: a swipe swaps them, where there is touch.
     do page = (Page)((page + 1) % PAGE_COUNT);
     while (!page_exists(page) || (page == PAGE_CAMERA && board_caps().has_touch));
@@ -357,9 +357,11 @@ void pages_tick(void) {
     if (minimal_mode() || !page_exists(page)) { pages_home(); stand_clawd(); return; }
     if (!sheet) build();
     // Clawd's actors raise themselves on this screen. Taken off the pages, the
-    // sheet stays over them, but for a scene a button asked for.
+    // sheet stays over them, but for a scene a button asked for, or while he
+    // holds up an alert.
+    mascot_sign(ui_alert_message());
     const bool playing = director_playing();
-    if (clawd_on) {
+    if (clawd_on || ui_alert_shown() || mascot_in_attention()) {
         mascot_over(sheet);
     } else {
         const int32_t top = (int32_t)lv_obj_get_child_count(lv_screen_active()) - 1;

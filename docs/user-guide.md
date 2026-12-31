@@ -560,8 +560,8 @@ prompt), **MCP request!** or **Check Claude Code** (another kind of
 notification). Notifications that need nothing from you, such as a background
 session that finished or failed, don't alert. The test alert says **Clawdmeter test alert**.
 
-With the **done** alert on, a blue dot by Clawd means a chat has finished and
-you haven't been back to it: it stays after the alert ends, until your next
+With the **done** alert on, a blue dot in the top left corner (at the top on a
+round screen) means a chat has finished and you haven't been back to it: it stays after the alert ends, until your next
 message in that chat or until the Claude app's window is in front (Windows;
 the app can't tell which chat that window shows).
 
@@ -626,7 +626,8 @@ firmware that knows them; older firmware keeps to the press.
   screen. **Next screen** steps from the meters to a large clock with the
   date, then to the board's battery, Bluetooth and version, then to your 3D
   printer if you set one ([below](#3d-printer)), and back; the
-  screen you leave it on stays until an alert, which returns to the meters.
+  screen you leave it on stays: for an alert Clawd walks on over it and
+  holds up a sign ("Done!"), until you tap or the alert ends.
   **Clawd's color** gives him the next of six colors: your theme's own, pink,
   violet, blue, green, yellow. It stays after a restart, until you give him
   another color in the app. Clawd is on every screen: on the
@@ -702,7 +703,7 @@ change a print. Pictures are fetched only while the camera is on the screen,
 and none is saved. The address and the code stay in the app's config file on
 this computer. The camera needs the printer's LAN Mode Liveview, and a board
 with PSRAM (the ESP32-S3 boards that have it); the others show the print
-only. An alert from Claude still comes first.
+only. An alert from Claude shows over either.
 
 ## Settings and files
 

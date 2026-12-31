@@ -4,6 +4,9 @@
   terminée" with a box that opens Clawdmeter. windows-app.yml adds this file,
   finish.fr-FR.wxl and WixToolset.UI.wixext to clawdmeter.wxs with
   -d Finish=1; without them the installer copies its files and closes.
+  With Clawdmeter still open, a list of what is in the way and one button,
+  which ends the installer: the person closes it and starts again. Windows
+  has no "try again" for the Restart Manager's list.
   A silent install (/quiet) shows nothing and opens nothing.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
@@ -16,11 +19,27 @@
 
       <DialogRef Id="ErrorDlg" />
       <DialogRef Id="FatalError" />
-      <DialogRef Id="FilesInUse" />
-      <DialogRef Id="MsiRMFilesInUse" />
       <DialogRef Id="PrepareDlg" />
       <DialogRef Id="ProgressDlg" />
       <DialogRef Id="UserExit" />
+
+      <!-- Windows Installer finds both by name and fills the list: the first
+           through the Restart Manager, the second when that isn't running. -->
+      <?foreach InUse in MsiRMFilesInUse;FilesInUse?>
+      <Dialog Id="$(var.InUse)" Width="370" Height="270" Title="!(loc.InUseWindow)" KeepModeless="yes">
+        <Control Id="Title" Type="Text" X="20" Y="16" Width="330" Height="16" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.InUseTitle)" />
+        <Control Id="Text" Type="Text" X="20" Y="40" Width="330" Height="44" Transparent="yes" NoPrefix="yes"
+                 Text="!(loc.InUseText)" />
+        <Control Id="List" Type="ListBox" X="20" Y="90" Width="330" Height="126" Property="FileInUseProcess"
+                 Sunken="yes" TabSkip="yes" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Exit" Type="PushButton" X="284" Y="243" Width="66" Height="17" Default="yes" Cancel="yes"
+                 Text="!(loc.InUseExit)">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <?endforeach?>
 
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenApp" Order="1"
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />

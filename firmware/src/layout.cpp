@@ -698,9 +698,12 @@ Layout layout_compute(const LayoutShape& shape) {
     }
     fit_title(L, *c);
     fit_batt_pct(L);
-    L.dot_d = L.small_icons ? 8 : 14;
-    L.dot_x = L.logo_x + logo_w(L) - L.dot_d;
-    L.dot_y = L.logo_y;
+    // In the top left corner's margin, over every screen's content and clear of
+    // Clawd, far enough in for glass with rounded corners. A round panel has no
+    // corner: top centre there.
+    L.dot_d = L.small_icons ? 6 : 12;
+    L.dot_x = shape.round ? (L.w - L.dot_d) / 2 : L.small_icons ? 2 : 14;
+    L.dot_y = L.small_icons ? 2 : shape.round ? 10 : 14;
     fit_pairing(L, *d);
     fit_period(L);
     fit_resets(L);

@@ -47,6 +47,8 @@ void ui_set_pair_hint(PairHint hint);
 // Attention message on the status line (scrolls when long); NULL clears it
 // and the whimsical status line resumes.
 void ui_set_alert_text(const char* message);
+// The same message, NULL while there is none.
+const char* ui_alert_message(void);
 
 // The account on the device (`an`, "" for none) and whether it's the latest
 // active one (`al`), from every payload. `announce` (a switch) names it on

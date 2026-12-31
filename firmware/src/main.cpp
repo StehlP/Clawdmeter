@@ -928,7 +928,6 @@ void loop() {
                 device_console().println("attention — mascot");
                 idle_note_activity();
                 if (!power_off_counting()) popup_hide();   // the message, not a bar over it
-                pages_home();
                 director_alert(usage.alert_msg);
             }
             if (usage.alert_clear) director_alert_clear();

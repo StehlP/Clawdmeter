@@ -1555,6 +1555,8 @@ void ui_set_alert_text(const char* message) {
     frozen_shown = nullptr;
 }
 
+const char* ui_alert_message(void) { return alert_active ? alert_text : nullptr; }
+
 // ======== Live relayout (display_geometry.h) ========
 // The panel turned between portrait and landscape: every widget here was
 // placed for the old size, so they are all deleted and built again from a
