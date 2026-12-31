@@ -37,16 +37,18 @@ void touch_hal_init(void) {
 }
 
 // display.cpp rotates LVGL's strips in software (rotate_strip), but the
-// CST9220 keeps reporting in the panel's unrotated frame. Map the point back
-// through the inverse of rotate_strip so hit-tests line up in every quadrant.
+// CST9220 keeps reporting in one frame. With the swap and mirror above that is
+// the picture in quadrant 3 (upright on the desk stand, as on the C6 2.16),
+// not the panel's own: undo that turn, then rotate_strip's.
 static void to_display_frame(uint16_t* x, uint16_t* y) {
     const uint16_t N = LCD_WIDTH - 1;   // square panel
-    const uint16_t tx = *x > N ? N : *x, ty = *y > N ? N : *y;
+    const uint16_t bx = *x > N ? N : *x, by = *y > N ? N : *y;
+    const uint16_t tx = by, ty = N - bx;   // on the panel
     switch (rotation_transition_shown()) {
     case 1: *x = ty;     *y = N - tx; break;   // drawn (x,y) -> (N-y, x)
     case 2: *x = N - tx; *y = N - ty; break;   // drawn (x,y) -> (N-x, N-y)
     case 3: *x = N - ty; *y = tx;     break;   // drawn (x,y) -> (y, N-x)
-    default: break;
+    default: *x = tx; *y = ty; break;
     }
 }
 
