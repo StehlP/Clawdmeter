@@ -140,11 +140,13 @@ impl Manifest {
 }
 
 /// Compare dotted versions numerically (`v1.10.0` > `1.9.2`); a pre-release
-/// suffix (`-rc1`) sorts before the release.
+/// suffix (`-rc1`) sorts before the release. Build metadata (`+custom`, a
+/// fork's build of that release) doesn't count, as in semver.
 pub fn compare_versions(a: &str, b: &str) -> Ordering {
     fn split(v: &str) -> (Vec<u64>, Option<&str>) {
         let v = v.trim().trim_start_matches(['v', 'V']);
-        let (core, pre) = match v.split_once(['-', '+']) {
+        let v = v.split_once('+').map_or(v, |(v, _)| v);
+        let (core, pre) = match v.split_once('-') {
             Some((c, p)) => (c, Some(p)),
             None => (v, None),
         };
@@ -286,5 +288,10 @@ mod tests {
         assert!(!is_newer("2.0.0-rc.2", "2.0.0-rc.2"));
         assert!(is_newer("2.0.0-rc.1", "2.0.0-beta.3"));
         assert!(is_newer("2.0.0-rc.1.1", "2.0.0-rc.1"));
+        // A custom build of a release is that release, not an older one.
+        assert!(!is_newer("v3.0.0", "v3.0.0+custom"));
+        assert!(!is_newer("v3.0.0+custom", "v3.0.0"));
+        assert!(is_newer("v3.0.1", "3.0.0+custom"));
+        assert!(is_newer("3.0.0+custom", "3.0.0-rc.1"));
     }
 }

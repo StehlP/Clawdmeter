@@ -55,7 +55,9 @@ jobs:
           workspaces: desktop
       - working-directory: desktop
         run: |
-          export CLAWDMETER_VERSION="$VERSION"
+          # Shown in the app, so it's clear this isn't the official build. The
+          # installer's own version has to stay plain numbers.
+          export CLAWDMETER_VERSION="$VERSION+custom"
           cargo build --release --locked -p clawdmeter-app --target x86_64-pc-windows-msvc
           target/x86_64-pc-windows-msvc/release/clawdmeter.exe --version
       - name: Installer
