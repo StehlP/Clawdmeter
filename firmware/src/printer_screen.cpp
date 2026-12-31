@@ -193,6 +193,7 @@ static lv_obj_t *stage_lbl, *file_lbl, *left_lbl, *ends_lbl, *cell_val[3], *pict
 static lv_obj_t *number, *bar;
 static lv_image_dsc_t picture_dsc;
 static bool on_camera = false;
+static int  bar_x = 0, bar_y = 0, bar_w = 0, num_cell = 0;
 static int  shown_link = -1;
 
 static lv_color_t stage_color(uint8_t s) {
@@ -242,16 +243,21 @@ static void put(lv_obj_t* l, const char* text) {
     if (l && strcmp(lv_label_get_text(l), text) != 0) lv_label_set_text(l, text);
 }
 
-// The share in the clock's square digits, then a percent sign: "62%", "--".
+// "62%", or "--".
+static void number_text(char text[8]) {
+    const int pct = pct_now();
+    if (pct < 0) snprintf(text, 8, "--");
+    else snprintf(text, 8, "%d%%", pct);
+}
+
+// It in the clock's square digits.
 static void draw_number(lv_event_t* e) {
     lv_layer_t* layer = lv_event_get_layer(e);
     lv_area_t a;
     lv_obj_get_coords(number, &a);
     const int cell = lv_area_get_height(&a) / 5;
     char text[8];
-    const int pct = pct_now();
-    if (pct < 0) snprintf(text, sizeof(text), "--");
-    else snprintf(text, sizeof(text), "%d%%", pct);
+    number_text(text);
     int x = a.x1;
     for (const char* c = text; *c; c++) x += pages_draw_digit(layer, *c, x, a.y1, cell, THEME_TEXT);
 }
@@ -277,10 +283,12 @@ static void draw_bar(lv_event_t* e) {
 
 static void add_bar(lv_obj_t* sheet, int x, int y, int w, int h) {
     bar = box(sheet, x, y, w, h);
+    bar_x = x, bar_y = y, bar_w = w;
     lv_obj_add_event_cb(bar, draw_bar, LV_EVENT_DRAW_MAIN, nullptr);
 }
 
 static void add_number(lv_obj_t* sheet, int x, int y, int cell) {
+    num_cell = cell;
     number = box(sheet, x, y, cell * 16, cell * 5);   // "100%" is 15 wide
     lv_obj_add_event_cb(number, draw_number, LV_EVENT_DRAW_MAIN, nullptr);
 }
@@ -398,6 +406,26 @@ void printer_build_camera(lv_obj_t* sheet) {
 #else
     (void)sheet;
 #endif
+}
+
+void printer_seat(int w, int* x, int* feet) {
+    if (!bar || !number) return;
+    *feet = bar_y;
+    int time_w = 0;
+    lv_obj_t* const lines[] = { left_lbl, ends_lbl };
+    for (lv_obj_t* l : lines) {
+        if (!l) continue;
+        const int lw = layout_text_width(lv_obj_get_style_text_font(l, LV_PART_MAIN), lv_label_get_text(l));
+        if (lw > time_w) time_w = lw;
+    }
+    if (!on_camera && !ends_lbl) {   // the time is under the number, at the left
+        *x = bar_x + bar_w - w;
+        return;
+    }
+    char text[8];
+    number_text(text);
+    const int from = bar_x + ((int)strlen(text) * 4 - 1) * num_cell, to = bar_x + bar_w - time_w;
+    *x = (from + to - w) / 2;
 }
 
 void printer_unbuild(void) {

@@ -15,6 +15,7 @@ struct FakeWorld {
     bool has_touch;        // BoardCaps.has_touch
 };
 extern FakeWorld world;
+extern bool fake_pages_clawd;  // he keeps his seat on the other pages
 extern Page fake_page;     // the page shown (pages.h)
 
 // Advance the actors that main.cpp ticks (performer, corner) to now.

@@ -35,6 +35,7 @@ static void test_presets(void) {
     TEST_ASSERT_EQUAL(BTN_KIND_NEXT_SCREEN, button_action_decode(12).kind);
     TEST_ASSERT_EQUAL(BTN_KIND_CLAWD_COLOR, button_action_decode(13).kind);
     TEST_ASSERT_EQUAL(BTN_KIND_RUN_SCRIPT, button_action_decode(14).kind);
+    TEST_ASSERT_EQUAL(BTN_KIND_CLAWD_PAGES, button_action_decode(15).kind);
     // Clawd's scenes: 0 is a random one, and each has its animation.
     TEST_ASSERT_EQUAL(BTN_KIND_SCENE, button_action_decode(0x30000).kind);
     TEST_ASSERT_EQUAL_UINT8(0, button_action_decode(0x30000).scene);

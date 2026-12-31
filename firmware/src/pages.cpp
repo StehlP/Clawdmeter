@@ -13,6 +13,7 @@
 #include "hal/power_hal.h"
 #include "layout.h"
 #include "ota_ui.h"
+#include "mascot.h"
 #include "minimal_mode.h"
 #include "performer.h"
 #include "popup.h"
@@ -32,6 +33,7 @@ static const lv_font_t* const FONTS[] = { &font_styrene_28, &font_styrene_24, &f
 
 static Page      page = PAGE_METERS;
 static lv_obj_t* sheet = nullptr;
+static bool      clawd_on = true;
 
 // The clock's digits are squares, three by five like Clawd's own pixels, so
 // they fill any panel without a font of that size. Bit 14 is the top left.
@@ -139,19 +141,50 @@ static void clock_update(void) {
     lv_obj_invalidate(digits);
 }
 
+// The bottom edge of the screen, where Clawd stands on the clock and the
+// board's page; on a round panel the row where the glass is still wide.
+static int floor_y(const DisplayGeometry& g) { return board_caps().round_panel ? g.height * 92 / 100 : g.height; }
+
+// How far down such a page can be written.
+static int free_bottom(const DisplayGeometry& g) {
+    int w, h;
+    return clawd_on && mascot_size(&w, &h) ? floor_y(g) - h : g.height;
+}
+
+// Clawd's floor on the page shown, and his spot on it.
+static void stand_clawd(void) {
+    if (page == PAGE_METERS || minimal_mode()) {
+        mascot_stand(0, -1);
+        performer_floor(-1);
+        return;
+    }
+    const DisplayGeometry g = display_geometry();
+    int w = 0, h = 0;
+    mascot_size(&w, &h);
+    int x = (g.width - w) / 2, feet = floor_y(g);
+    if (page == PAGE_PRINT || page == PAGE_CAMERA) printer_seat(w, &x, &feet);
+    mascot_stand(x, feet);
+    performer_floor(feet);
+}
+
 static void build_clock(const DisplayGeometry& g) {
     int cell = usable_w(g) / CLOCK_COLS;
     if (cell * CLOCK_ROWS > g.height / 2) cell = g.height / 2 / CLOCK_ROWS;
     digits = lv_obj_create(sheet);
     lv_obj_remove_style_all(digits);
     lv_obj_set_size(digits, cell * CLOCK_COLS, cell * CLOCK_ROWS);
-    lv_obj_align(digits, LV_ALIGN_CENTER, 0, -g.height / 16);
+    // Clear of Clawd, who stands under the date.
+    int down = -g.height / 16;
+    const int over = g.height / 2 + down + cell * CLOCK_ROWS / 2 + g.height / 10 + lv_font_get_line_height(FONTS[0]) / 2
+                     - free_bottom(g);
+    if (over > 0) down -= over;
+    lv_obj_align(digits, LV_ALIGN_CENTER, 0, down);
     lv_obj_add_event_cb(digits, draw_digits, LV_EVENT_DRAW_MAIN, nullptr);
     date = make_label(FONTS[0], THEME_DIM, "");
     lv_obj_align_to(date, digits, LV_ALIGN_OUT_BOTTOM_MID, 0, 2 * cell);
     lv_obj_set_style_text_align(date, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(date, g.width);
-    lv_obj_align(date, LV_ALIGN_CENTER, 0, -g.height / 16 + cell * CLOCK_ROWS / 2 + g.height / 10);
+    lv_obj_align(date, LV_ALIGN_CENTER, 0, down + cell * CLOCK_ROWS / 2 + g.height / 10);
     shown_min = shown_day = -2;   // nothing drawn yet
     clock_update();
 }
@@ -203,6 +236,14 @@ static void build_board(const DisplayGeometry& g) {
     if (step > line * 5 / 2) step = line * 5 / 2;
     const int left = (g.width - w) / 2;
     int y = (g.height - step * (ROW_COUNT - 1) - line) / 2;
+    // Over Clawd's head, closer together where that takes too much.
+    const int over = y + step * (ROW_COUNT - 1) + line - free_bottom(g), least = g.height * (board_caps().round_panel ? 14 : 4) / 100;
+    if (over > 0) y -= over;
+    if (y < least) {
+        y = least;
+        const int room = (free_bottom(g) - line - y) / (ROW_COUNT - 1);
+        if (step > room) step = room;
+    }
     for (int r = 0; r < ROW_COUNT; r++, y += step) {
         lv_obj_t* t = make_label(font, THEME_DIM, ROW_TITLE[r]);
         lv_obj_set_pos(t, left, y);
@@ -257,6 +298,12 @@ void pages_next(void) {
 
 Page pages_shown(void) { return page; }
 
+void pages_set_clawd(bool on) {
+    clawd_on = on;
+    pages_rebuild();   // the pages make room for him
+}
+bool pages_clawd(void) { return clawd_on; }
+
 bool pages_take_touch(void) { return page == PAGE_PRINT || page == PAGE_CAMERA; }
 bool pages_hold_face(void) { return pages_take_touch() && printer_busy(); }
 
@@ -281,16 +328,21 @@ static void swipe_tick(void) {
 void pages_tick(void) {
     swipe_tick();
     printer_tick(page == PAGE_CAMERA && sheet);
-    if (page == PAGE_METERS) return;
-    if (minimal_mode() || !page_exists(page)) { pages_home(); return; }
+    if (page == PAGE_METERS) { stand_clawd(); return; }
+    if (minimal_mode() || !page_exists(page)) { pages_home(); stand_clawd(); return; }
     if (!sheet) build();
-    // Clawd's actors raise themselves on this screen; the sheet stays over
-    // them, but for a scene a button asked for.
-    const int32_t top = (int32_t)lv_obj_get_child_count(lv_screen_active()) - 1;
+    // Clawd's actors raise themselves on this screen. Taken off the pages, the
+    // sheet stays over them, but for a scene a button asked for.
     const bool playing = director_playing();
-    if (lv_obj_get_index(sheet) < top - (playing ? 1 : 0)) lv_obj_move_foreground(sheet);
-    if (playing) performer_to_front();
+    if (clawd_on) {
+        mascot_over(sheet);
+    } else {
+        const int32_t top = (int32_t)lv_obj_get_child_count(lv_screen_active()) - 1;
+        if (lv_obj_get_index(sheet) < top - (playing ? 1 : 0)) lv_obj_move_foreground(sheet);
+    }
+    if (clawd_on || playing) performer_over(sheet);
     if (page == PAGE_CLOCK) clock_update();
     else if (page == PAGE_BOARD) board_update();
     else printer_update();
+    stand_clawd();   // last: his spot follows what is written there
 }

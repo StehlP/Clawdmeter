@@ -134,7 +134,7 @@ The app writes one complete JSON object per write to RX
   (heartbeats and writes between polls): the rate math and reset detector skip
   them, but a new `es` in the same write still fires.
 - Device settings, on every data payload: `k1`/`k2`/`k3` (what the
-  primary, secondary and PWR buttons do: presets 0–14, keyboard shortcuts
+  primary, secondary and PWR buttons do: presets 0–15, keyboard shortcuts
   and media keys as bit fields, `button_action.h`), `bg` (their double press
   and hold, 30 hex digits, `button_press.h`), `lv` (liveliness 1–5), `aa`
   (attention animation seconds: 120, 30, 10, 0 = off; only his animation,

@@ -629,7 +629,10 @@ firmware that knows them; older firmware keeps to the press.
   screen you leave it on stays until an alert, which returns to the meters.
   **Clawd's color** gives him the next of six colors: your theme's own, pink,
   violet, blue, green, yellow. It stays after a restart, until you give him
-  another color in the app. Older firmware ignores an action it doesn't know
+  another color in the app. Clawd is on every screen: on the
+  clock and the board's page he stands at the bottom, on the printer's two
+  on the progress bar; **Show/hide Clawd** takes him off all of them but the meters, or
+  brings him back, and stays that way after a restart. Older firmware ignores an action it doesn't know
   and the button keeps what it did before.
 - **Script**: a file this computer runs when you press: on Windows a `.ps1`,
   `.bat`, `.cmd`, `.exe` or `.py` (with Python installed) or a shortcut, on

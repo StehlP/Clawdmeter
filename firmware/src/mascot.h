@@ -46,6 +46,14 @@ void mascot_return(int from_side, uint16_t speed_pct); // -1 left / +1 right edg
 bool mascot_hurry_home(void);
 bool mascot_lurk(void);              // QA: start a lurk trip now (seated, PSRAM only)
 void mascot_place_away(void);        // off screen now (a curtain is covering)
+// Raise him over `under` (a page, pages.h), where he isn't already.
+void mascot_over(lv_obj_t* under);
+// How large he stands; false without a corner sprite.
+bool mascot_size(int* w, int* h);
+// Where he stands: `x` his left side, `feet` the floor he walks along, for the
+// lurk trip too. feet < 0: back to his seat on the meters. On another floor he
+// is there at once; along the same one he walks over, unless it's a step or so.
+void mascot_stand(int x, int feet);
 void mascot_reset(void);             // seated now, nothing pending
 
 // Attention: corner walks off left at 2x, the big Clawd walks on at 2x and

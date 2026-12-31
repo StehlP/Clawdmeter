@@ -22,5 +22,8 @@ int pages_draw_digit(lv_layer_t* layer, char c, int x, int y, int cell, lv_color
 
 void printer_build_progress(lv_obj_t* sheet);
 void printer_build_camera(lv_obj_t* sheet);
+// Where Clawd, `w` wide, stands on the page built: on its bar, between the
+// number and the time.
+void printer_seat(int w, int* x, int* feet);
 void printer_unbuild(void);       // the sheet is gone
 void printer_update(void);        // redraw what changed

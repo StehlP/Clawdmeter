@@ -8,7 +8,7 @@
 // Pure: no Arduino, so it runs in the native unit tests. The values are the
 // wire format; never renumber them.
 //
-//   0..14     a preset (enum below)
+//   0..15     a preset (enum below)
 //   0x10000 | hold << 12 | mods << 8 | usage
 //             a keyboard chord: `usage` is a HID keyboard usage
 //             (BTN_KEY_USAGE_MIN..BTN_KEY_USAGE_MAX), `mods` the HID modifier
@@ -37,6 +37,7 @@ enum ButtonPreset {
     BTN_ACT_NEXT_SCREEN  = 12, // the meters, the clock, the board's state, round again (pages.h)
     BTN_ACT_CLAWD_COLOR  = 13, // Clawd's next colour (theme_palette.h)
     BTN_ACT_RUN_SCRIPT   = 14, // the app runs the file chosen for this press ({"run":n} on TX)
+    BTN_ACT_CLAWD_PAGES  = 15, // Clawd on or off the screens other than the meters (pages.h)
     BTN_ACT_PRESET_COUNT
 };
 
@@ -89,6 +90,7 @@ enum ButtonKind {
     BTN_KIND_NEXT_SCREEN,
     BTN_KIND_CLAWD_COLOR,
     BTN_KIND_RUN_SCRIPT,
+    BTN_KIND_CLAWD_PAGES,
 };
 
 struct ButtonBinding {

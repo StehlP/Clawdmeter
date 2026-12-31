@@ -113,6 +113,7 @@ const ASSETS: &[(&str, &[u8])] = bundled![
         "power",
         "x",
         "minus",
+        "eye-off",
         "moon",
         "monitor",
         "palette",

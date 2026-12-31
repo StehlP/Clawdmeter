@@ -1958,6 +1958,7 @@ impl SettingsView {
             .child(choice(format!("{id}-sound-volume"), ButtonAction::SoundVolume, "Sound volume".into()))
             .child(choice(format!("{id}-next-screen"), ButtonAction::NextScreen, "Next screen".into()))
             .child(choice(format!("{id}-clawd-color"), ButtonAction::ClawdColor, "Clawd's color".into()))
+            .child(choice(format!("{id}-clawd-screens"), ButtonAction::ClawdScreens, "Show/hide Clawd".into()))
             .child(choice(format!("{id}-screen-off"), ButtonAction::ScreenOff, "Screen off".into()))
             // The countdown runs while the button is held.
             .when(b == Button::Pwr && gestures && g == Gesture::Hold, |d| {
@@ -3033,6 +3034,7 @@ fn action_icon(a: ButtonAction) -> &'static str {
         ButtonAction::PowerOff => "power",
         ButtonAction::NextScreen => "monitor",
         ButtonAction::ClawdColor => "palette",
+        ButtonAction::ClawdScreens => "eye-off",
         ButtonAction::Script => "terminal",
         ButtonAction::Scene(_) => "sparkles",
         ButtonAction::Media(MediaKey::PlayPause) => "play",
@@ -3068,6 +3070,7 @@ fn action_hint(b: Button, a: ButtonAction, several: bool) -> &'static str {
         ButtonAction::PowerOff => "After a countdown",
         ButtonAction::NextScreen => "Meters, clock, board",
         ButtonAction::ClawdColor => "The next of six",
+        ButtonAction::ClawdScreens => "On the other screens",
         ButtonAction::Script => "Runs on this computer",
         ButtonAction::Scene(_) => "Clawd plays it",
         ButtonAction::NextAccount if several => "Shows the next account",
@@ -3875,6 +3878,7 @@ mod tests {
                 ButtonAction::PowerOff,
                 ButtonAction::NextScreen,
                 ButtonAction::ClawdColor,
+                ButtonAction::ClawdScreens,
                 ButtonAction::Script,
                 ButtonAction::Scene(Scene::RANDOM),
                 ButtonAction::None,

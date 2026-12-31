@@ -131,8 +131,9 @@ static void play_start(uint8_t at) {
     go(B_SHOW);
     playing = true;
     step = at;
-    // Another page hides his seat: no walk out of it that nobody sees.
-    if (pages_shown() != PAGE_METERS && performer_available()) {
+    // Taken off the other pages, his seat is hidden there: no walk out of it
+    // that nobody sees.
+    if (pages_shown() != PAGE_METERS && !pages_clawd() && performer_available()) {
         mascot_place_away();
         step = 2;
     }
@@ -379,8 +380,9 @@ static void indev_cb(lv_event_t* e) {
     // that allows the update mustn't bring his face up over it or end an alert.
     if (ota_ui_visible() || popup_takes_taps()) return;
     // The printer pages keep their touches; a face up over one still drops.
-    // A tap while he plays over them sends him off.
-    if (pages_take_touch() && !director_playing() && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
+    // A tap while he performs over them sends him off.
+    const bool on_page = performing && (play_on || pages_clawd());
+    if (pages_take_touch() && !on_page && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
         engage();
         return;
     }

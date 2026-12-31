@@ -21,6 +21,7 @@ static lv_image_dsc_t big_dsc;
 static int cell = 3, slot_x = 0, feet_y = 0, screen_w = 480, screen_h = 480;
 static bool round_panel = false;
 static int lurk_cell = 8, lurk_feet_y = 384;
+static int home_x = 0, home_feet = 0, lurk_home = 384;   // on the meters (mascot_stand)
 static int big_cell = 12, big_x0 = 0, big_feet_y = 420;
 
 // ─── State ───────────────────────────────────────────────────────────────────
@@ -228,7 +229,7 @@ static void lurk_start(void) {
 
 // ─── API ─────────────────────────────────────────────────────────────────────
 lv_obj_t* mascot_create(lv_obj_t* parent, int sx, int feet, int c) {
-    cell = c; slot_x = sx; feet_y = feet;
+    cell = c; slot_x = home_x = sx; feet_y = home_feet = feet;
     const BoardCaps& caps = board_caps();
     const DisplayGeometry g = display_geometry();
     screen_w = g.width;
@@ -256,6 +257,7 @@ lv_obj_t* mascot_create(lv_obj_t* parent, int sx, int feet, int c) {
     big_x0 = (screen_w - walk_anim->w * big_cell) / 2 - walk_anim->ox * big_cell;
     const ClawdAnim* lurk = clawd_anim("lurking");
     if (lurk) lurk_feet_y = ((SPLASH_GRID - CLAWD_ART_H) / 2 + lurk->oy + lurk->h) * lurk_cell;
+    lurk_home = lurk_feet_y;
     size_t big_bytes = 0;
     static const char* const BIG[] = { "lurking", "walking", "waving", "pointing" };
     for (const char* n : BIG) {
@@ -421,6 +423,46 @@ void mascot_place_away(void) {
     show(big_img, false);
     mode = M_AWAY;
     x = off_left_x();
+}
+
+void mascot_over(lv_obj_t* under) {
+    lv_obj_t* const actors[] = { img, big_img };
+    for (lv_obj_t* o : actors)
+        if (o && lv_obj_get_index(o) < lv_obj_get_index(under)) lv_obj_move_foreground(o);
+}
+
+bool mascot_size(int* w, int* h) {
+    if (!img || !walk_anim) return false;
+    *w = walk_anim->w * cell;
+    *h = walk_anim->h * cell;
+    return true;
+}
+
+void mascot_stand(int sx, int feet) {
+    if (!img) return;
+    const int lurk = feet < 0 ? lurk_home : feet;
+    if (feet < 0) { sx = home_x; feet = home_feet; }
+    const bool along = feet == feet_y && lurk == lurk_feet_y;
+    if (along && (mode == M_ACT || abs(sx - slot_x) < 8 * cell)) return;   // an act ends first
+    slot_x = sx;
+    feet_y = feet;
+    lurk_feet_y = lurk;
+    switch (mode) {
+    case M_WALK:
+        if (after == AFTER_SEAT) walk_target = slot_x;
+        draw_corner();
+        break;
+    case M_LURK:
+        draw_lurk();
+        break;
+    case M_SEATED: case M_ACT: case M_HELD: case M_SEAT_ATTN:
+        if (along && mode == M_SEATED) { walk_to(slot_x, 100, AFTER_SEAT); break; }
+        x = slot_x;
+        draw_corner();
+        break;
+    default:   // out of sight, or the attention Clawd, who has his own spot
+        break;
+    }
 }
 
 void mascot_reset(void) {

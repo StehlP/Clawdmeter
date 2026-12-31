@@ -615,6 +615,8 @@ pub enum ButtonAction {
     NextScreen,
     /// Clawd's next colour on the board.
     ClawdColor,
+    /// Clawd on or off the board's screens other than the meters.
+    ClawdScreens,
     /// Run the file chosen for this press on this computer (the board sends
     /// `{"run":n}`; `Settings::script`).
     Script,
@@ -672,6 +674,7 @@ impl ButtonAction {
             "power-off" => ButtonAction::PowerOff,
             "next-screen" => ButtonAction::NextScreen,
             "clawd-color" => ButtonAction::ClawdColor,
+            "clawd-screens" => ButtonAction::ClawdScreens,
             "script" => ButtonAction::Script,
             _ => ButtonAction::Media(MediaKey::parse(v)?),
         })
@@ -694,6 +697,7 @@ impl ButtonAction {
             ButtonAction::PowerOff => "power-off".into(),
             ButtonAction::NextScreen => "next-screen".into(),
             ButtonAction::ClawdColor => "clawd-color".into(),
+            ButtonAction::ClawdScreens => "clawd-screens".into(),
             ButtonAction::Script => "script".into(),
             ButtonAction::Scene(s) => format!("clawd {}", s.as_str()),
             ButtonAction::Media(m) => m.as_str().into(),
@@ -727,6 +731,7 @@ impl ButtonAction {
             ButtonAction::PowerOff => "Power off".into(),
             ButtonAction::NextScreen => "Next screen".into(),
             ButtonAction::ClawdColor => "Clawd's color".into(),
+            ButtonAction::ClawdScreens => "Show/hide Clawd".into(),
             ButtonAction::Script => "Run a script".into(),
             ButtonAction::Scene(s) => format!("Clawd: {}", s.label()),
             ButtonAction::Media(m) => m.label().into(),
@@ -735,7 +740,7 @@ impl ButtonAction {
     }
 
     /// The payload's `k1` / `k2` / `k3` value (`firmware/src/button_action.h`):
-    /// a preset 0–14; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
+    /// a preset 0–15; a shortcut `0x10000 | hold << 12 | mods << 8 | usage`;
     /// a media key `0x20000 | usage`; a scene `0x30000 | number`.
     pub fn code(self) -> u32 {
         match self {
@@ -754,6 +759,7 @@ impl ButtonAction {
             ButtonAction::NextScreen => 12,
             ButtonAction::ClawdColor => 13,
             ButtonAction::Script => 14,
+            ButtonAction::ClawdScreens => 15,
             ButtonAction::Scene(s) => SCENE_FLAG | u32::from(s.0),
             ButtonAction::Media(m) => CONSUMER_FLAG | u32::from(m.usage()),
             ButtonAction::Chord(c) => {
@@ -789,10 +795,11 @@ mod tests {
             ButtonAction::NextScreen,
             ButtonAction::ClawdColor,
             ButtonAction::Script,
+            ButtonAction::ClawdScreens,
         ];
         assert_eq!(
             presets.map(ButtonAction::code),
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
             "never renumbered"
         );
         // The values test_button_action and test_payload decode.
@@ -834,6 +841,7 @@ mod tests {
             ButtonAction::NextScreen,
             ButtonAction::ClawdColor,
             ButtonAction::Script,
+            ButtonAction::ClawdScreens,
             chord(MOD_CTRL | MOD_SHIFT, 0x10, false),
             chord(MOD_CTRL, 0x2C, true),
             chord(MOD_GUI | MOD_ALT, 0x0E, false),

@@ -307,6 +307,27 @@ void performer_destroy(void) {
     drawn_palette = NULL;
 }
 
+static int home_floor = 0, floor_y = 0;
+
+static void stand_on(int feet_y) {
+    const DisplayGeometry g = display_geometry();
+    // His feet (art row 37) on the floor; the middle 60 columns centred
+    // across, the margins reaching (just past) the panel's sides. The grid
+    // may hang past the bottom edge; nothing is drawn there.
+    const int grid_x = (g.width - dim) / 2 - margin * cell;
+    floor_y = feet_y;
+    lv_obj_set_pos(img, grid_x, feet_y - (ANCHOR_Y + CLAWD_ART_H) * cell);
+    int x0, x1;
+    panel_row_span(g.width, g.height, round_panel, feet_y, &x0, &x1);
+    span_to_cells(grid_x, cell, cols, x0, x1, &stage_c0, &stage_c1);
+    span_to_touched_cells(grid_x, cell, cols, x0, x1, &off_c0, &off_c1);
+}
+
+void performer_floor(int feet_y) {
+    if (feet_y < 0) feet_y = home_floor;
+    if (img && feet_y != floor_y) stand_on(feet_y);
+}
+
 void performer_init(lv_obj_t* parent, int feet_y) {
     const BoardCaps& caps = board_caps();
     const DisplayGeometry g = display_geometry();   // the size right now, turned or not
@@ -347,15 +368,8 @@ void performer_init(lv_obj_t* parent, int feet_y) {
     img = lv_image_create(parent);
     lv_image_set_src(img, &dsc);
     lv_obj_clear_flag(img, LV_OBJ_FLAG_CLICKABLE);
-    // His feet (art row 37) on the floor; the middle 60 columns centred
-    // across, the margins reaching (just past) the panel's sides. The grid
-    // may hang past the bottom edge; nothing is drawn there.
-    const int grid_x = (c.width - dim) / 2 - margin * cell;
-    lv_obj_set_pos(img, grid_x, feet_y - (ANCHOR_Y + CLAWD_ART_H) * cell);
-    int x0, x1;
-    panel_row_span(c.width, c.height, c.round_panel, feet_y, &x0, &x1);
-    span_to_cells(grid_x, cell, cols, x0, x1, &stage_c0, &stage_c1);
-    span_to_touched_cells(grid_x, cell, cols, x0, x1, &off_c0, &off_c1);
+    home_floor = feet_y;
+    stand_on(feet_y);
     lv_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
     shown = false;
     pst = P_OFF;
@@ -364,9 +378,8 @@ void performer_init(lv_obj_t* parent, int feet_y) {
 
 bool performer_available(void) { return img != NULL; }
 
-void performer_to_front(void) {
-    if (img && lv_obj_get_index(img) != (int32_t)lv_obj_get_child_count(lv_obj_get_parent(img)) - 1)
-        lv_obj_move_foreground(img);
+void performer_over(lv_obj_t* under) {
+    if (img && lv_obj_get_index(img) < lv_obj_get_index(under)) lv_obj_move_foreground(img);
 }
 
 // ─── Performer API ───────────────────────────────────────────────────────────

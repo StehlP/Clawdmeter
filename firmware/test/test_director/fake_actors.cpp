@@ -240,6 +240,8 @@ bool idle_is_asleep(void) { return world.asleep; }
 bool ota_ui_visible(void) { return false; }
 bool popup_takes_taps(void) { return false; }
 Page fake_page = PAGE_METERS;
+bool fake_pages_clawd = true;
+bool pages_clawd(void) { return fake_pages_clawd; }
 Page pages_shown(void) { return fake_page; }
 bool pages_take_touch(void) { return false; }
 bool pages_hold_face(void) { return false; }

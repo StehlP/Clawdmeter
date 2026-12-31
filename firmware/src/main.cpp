@@ -589,13 +589,17 @@ static void button_run_press(ButtonSlot slot, ButtonGesture gesture, ButtonRun* 
         break;
     }
     case BTN_KIND_SCENE:
-        // Without the full-size sprite he plays it in his seat, on the meters.
-        if (!performer_available()) pages_home();
+        // Without the full-size sprite he plays it in his seat.
+        if (!performer_available() && !pages_clawd()) pages_home();
         director_play(b.scene);
         break;
     case BTN_KIND_NEXT_SCREEN:
         popup_hide();
         pages_next();
+        break;
+    case BTN_KIND_CLAWD_PAGES:
+        page_clawd_set(!pages_clawd());
+        popup_note(pages_clawd() ? "Clawd: all screens" : "Clawd: meters only");
         break;
     case BTN_KIND_CLAWD_COLOR:
         clawd_color_next();

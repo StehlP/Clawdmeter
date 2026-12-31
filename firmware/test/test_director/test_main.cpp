@@ -288,12 +288,19 @@ static void play(bool has_big) {
 static void test_a_button_plays_a_scene(void) { play(true); }
 static void test_a_button_plays_a_scene_without_full_size_sprite(void) { play(false); }
 
-// Over another page he comes on at once, with no walk out of a seat nobody
+// Taken off the other pages, he comes on at once for a scene over one, with no walk out of a seat nobody
 // sees, and is back in it afterwards.
 static void test_a_scene_plays_over_another_page(void) {
     fresh_director();
     fake_page = PAGE_CLOCK;
     director_set_liveliness(1);          // nothing of his own in between
+    // On them, he walks out of his seat first, as on the meters.
+    TEST_ASSERT_TRUE(director_play(7));
+    run_for(200);
+    TEST_ASSERT_FALSE(director_playing());
+    run_for(40 * 1000);
+    assert_one_clawd();
+    fake_pages_clawd = false;
     TEST_ASSERT_FALSE(director_playing());
     TEST_ASSERT_TRUE(director_play(7));
     run_for(200);
@@ -313,6 +320,7 @@ static void test_a_scene_plays_over_another_page(void) {
     }
     run_for(60 * 1000);
     fake_page = PAGE_METERS;
+    fake_pages_clawd = true;
 }
 
 // Turning the slider down mid-show ends the show gracefully.

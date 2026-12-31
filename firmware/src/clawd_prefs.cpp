@@ -46,6 +46,7 @@ void clawd_prefs_init(void) {
     const ResetTimeMode reset = reset_time_mode_clamp(prefs.getUChar("reset_time", RESET_TIME_COUNTDOWN));
     const int saver = prefs.getUChar("ss_min", CLAWD_SCREENSAVER_DEFAULT_MIN);
     const bool tap = prefs.getUChar("tap_face", 1) != 0;
+    const bool on_pages = prefs.getUChar("page_clawd", 1) != 0;
     const DisplaySleepMode sleep = display_sleep_mode_clamp(prefs.getUChar("disp_sleep", DISPLAY_SLEEP_OFF));
     for (int g = 0; g < BTN_GESTURE_COUNT; g++)
         for (int i = 0; i < BTN_SLOT_COUNT; i++)
@@ -58,6 +59,7 @@ void clawd_prefs_init(void) {
     ui_set_reset_time(reset);
     director_set_screensaver(clawd_screensaver_clamp(saver));
     director_set_tap_face(tap);
+    pages_set_clawd(on_pages);
     display_sleep_apply(sleep);
     device_console().printf("Device prefs init: liveliness %d, attention animation %d s, pace marker %s, reset time %d, screensaver %d min, "
                   "face on tap %s, display sleep %d, rotation %d, buttons 0x%lx 0x%lx 0x%lx\n",
@@ -155,6 +157,13 @@ void tap_face_set(bool on) {
 }
 
 bool tap_face_get(void) { return clawd_tap_face(); }
+
+void page_clawd_set(bool on) {
+    if (on == pages_clawd()) return;
+    pages_set_clawd(on);
+    save("page_clawd", on ? 1 : 0);
+    device_console().printf("Clawd on the other screens: %s\n", on ? "on" : "off");
+}
 
 void display_sleep_set(DisplaySleepMode mode) {
     if (!display_sleep_apply(mode)) return;

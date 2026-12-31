@@ -412,10 +412,16 @@ a board capability, with no NVS override, desktop setting, or serial toggle.
   one is up or in minimal mode. Without the full-size sprite he plays the act
   in his seat, or jumps for joy when it doesn't fit there.
 - Over another page (the clock, the board, the printer's two) the scene plays
-  on top of it and the page stays: he walks straight on at the left edge, and
-  his seat, under the page, is filled again without anyone seeing it. A tap
-  sends him off. Without the performer the board goes back to the meters,
-  where he plays it in his seat.
+  on top of it and the page stays. A tap sends him off.
+- He is on those pages too, with all he does on the meters, on a floor of each
+  (`stand_clawd` in `pages.cpp`): the bottom edge of the screen on the clock
+  and the board's page, the progress bar between the number and the time on
+  the printer's two. He sits, walks, lurks and performs on that one floor, and
+  walks along it when the text beside him moves his spot. A button set to **Show/hide Clawd**
+  (`BTN_KIND_CLAWD_PAGES`, NVS key `page_clawd`) takes him off them: the page
+  then covers him, his own shows too. A scene a button asks for still plays
+  over it, straight on from the left edge; without the performer the board
+  goes back to the meters, where he plays it in his seat.
 - Other shows are earned rather than opened by a button or a tap.
 
 ## Tunables

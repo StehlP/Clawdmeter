@@ -34,6 +34,7 @@ void screensaver_set(int minutes);  // apply; saved only when it changes
 int  screensaver_get(void);
 void tap_face_set(bool on);         // apply; saved only when it changes
 bool tap_face_get(void);
+void page_clawd_set(bool on);      // Clawd on the other screens (pages.h), a button's; saved
 void display_sleep_set(DisplaySleepMode mode);  // apply; saved only when it changes
 DisplaySleepMode display_sleep_get(void);
 enum ButtonSlot { BTN_SLOT_PRIMARY, BTN_SLOT_SECONDARY, BTN_SLOT_PWR, BTN_SLOT_COUNT };
