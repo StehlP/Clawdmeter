@@ -84,7 +84,9 @@ void cam_size(int panel_w, int panel_h, int* w, int* h);
 
 // A finger that moved sideways far enough to mean it, once per touch.
 struct Swipe {
-    bool down = false, done = false;
+    bool down = false, done = false, moved = false;   // moved: more than a tap does
     int  x0 = 0, y0 = 0;
 };
 bool swipe_step(Swipe* s, bool down, int x, int y, int panel_w);
+// The finger is lifting and hardly moved: a tap at s->x0. Ask before swipe_step.
+bool swipe_tapped(const Swipe& s, bool down);

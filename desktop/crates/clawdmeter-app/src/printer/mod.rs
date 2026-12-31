@@ -12,7 +12,7 @@ mod tls;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clawdmeter_ble::{CameraSender, DeviceLink};
 use clawdmeter_core::printer::{self, CameraAsk, EndClock, Print, PrinterConfig, Stage};
@@ -287,12 +287,14 @@ async fn send_pictures(mut sender: CameraSender, view: Arc<camera::View>) {
     loop {
         // Mostly asked for already, while the last one went out.
         view.want();
+        let asked = Instant::now();
         let picture = loop {
             if let Some(p) = view.take() {
                 break p;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         };
+        sender.waited(asked.elapsed());
         frame = frame.wrapping_add(1);
         match sender.send(frame, &picture, || view.want()).await {
             Ok(true) => {}

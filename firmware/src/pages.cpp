@@ -256,6 +256,28 @@ static void build_board(const DisplayGeometry& g) {
     }
 }
 
+static bool page_exists(Page p);
+
+// Two small dots at the very bottom of the printer's pages: there is another
+// one, a swipe away.
+static void add_dots(const DisplayGeometry& g) {
+    if (!board_caps().has_touch || !page_exists(PAGE_PRINT) || !page_exists(PAGE_CAMERA)) return;
+    int cam_w, cam_h;
+    cam_size(g.width, g.height, &cam_w, &cam_h);
+    const int d = g.height / 90 > 3 ? g.height / 90 : 3;
+    const int y = g.height - (g.height - cam_h) / 14 - (d + 1) / 2;   // half way under the camera's bar
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t* o = lv_obj_create(sheet);
+        lv_obj_remove_style_all(o);
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(o, d, d);
+        lv_obj_set_pos(o, g.width / 2 + (i ? d : -2 * d), y);
+        lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(o, (page == PAGE_CAMERA) == (i == 1) ? THEME_DIM : THEME_BAR_BG, 0);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    }
+}
+
 static void build(void) {
     const DisplayGeometry g = display_geometry();
     sheet = lv_obj_create(lv_screen_active());
@@ -270,6 +292,7 @@ static void build(void) {
     case PAGE_CAMERA: printer_build_camera(sheet); break;
     default:          build_board(g); break;
     }
+    if (page == PAGE_PRINT || page == PAGE_CAMERA) add_dots(g);
 }
 
 void pages_rebuild(void) {
@@ -291,8 +314,9 @@ static bool page_exists(Page p) {
 void pages_next(void) {
     // The alert is on the meters: its message stays in sight.
     if (minimal_mode() || ui_alert_shown()) return;
+    // The printer's two are one stop: a swipe swaps them, where there is touch.
     do page = (Page)((page + 1) % PAGE_COUNT);
-    while (!page_exists(page));
+    while (!page_exists(page) || (page == PAGE_CAMERA && board_caps().has_touch));
     pages_rebuild();
 }
 
@@ -307,7 +331,7 @@ bool pages_clawd(void) { return clawd_on; }
 bool pages_take_touch(void) { return page == PAGE_PRINT || page == PAGE_CAMERA; }
 bool pages_hold_face(void) { return pages_take_touch() && printer_busy(); }
 
-// A sideways swipe swaps the print and the camera.
+// A sideways swipe swaps the print and the camera; a tap is Clawd's.
 static void swipe_tick(void) {
     static Swipe swipe;
     lv_indev_t* indev = lv_indev_get_next(nullptr);
@@ -318,6 +342,7 @@ static void swipe_tick(void) {
     lv_point_t p;
     lv_indev_get_point(indev, &p);
     const bool down = lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED;
+    if (swipe_tapped(swipe, down) && !popup_takes_taps() && !ota_ui_visible()) director_page_tap(swipe.x0);
     if (!swipe_step(&swipe, down, p.x, p.y, display_geometry().width) || popup_takes_taps() || ota_ui_visible()) return;
     const Page other = page == PAGE_PRINT ? PAGE_CAMERA : PAGE_PRINT;
     if (!page_exists(other)) return;

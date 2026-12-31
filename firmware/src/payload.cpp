@@ -118,6 +118,7 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     }
     d.replay = doc["rp"].as<bool>();
     d.unread = doc["ur"].as<bool>();
+    d.resting = doc["rs"].as<bool>();
     JsonVariant lv = doc["lv"];
     if (lv.isNull()) {
         d.liveliness = -1;

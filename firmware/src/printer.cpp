@@ -94,17 +94,20 @@ void cam_size(int panel_w, int panel_h, int* w, int* h) {
     *h = high / 16 * 16;
 }
 
+bool swipe_tapped(const Swipe& s, bool down) { return s.down && !down && !s.moved; }
+
 bool swipe_step(Swipe* s, bool down, int x, int y, int panel_w) {
     if (!down) {
         *s = Swipe{};
         return false;
     }
     if (!s->down) {
-        *s = Swipe{ true, false, x, y };
+        *s = Swipe{ true, false, false, x, y };
         return false;
     }
     if (s->done) return false;
     const int dx = x > s->x0 ? x - s->x0 : s->x0 - x, dy = y > s->y0 ? y - s->y0 : s->y0 - y;
+    if (dx > panel_w / 20 || dy > panel_w / 20) s->moved = true;
     if (dx < panel_w / 6 || dx < dy * 2) return false;
     return s->done = true;
 }

@@ -422,6 +422,9 @@ static void test_account_name(void) {
     TEST_ASSERT_FALSE(d.unread);                             // `ur` absent
     TEST_ASSERT_TRUE(payload_parse("{\"s\":1,\"ok\":true,\"ur\":1}", &d, nullptr));
     TEST_ASSERT_TRUE(d.unread);
+    TEST_ASSERT_FALSE(d.resting);
+    TEST_ASSERT_TRUE(payload_parse("{\"s\":1,\"ok\":true,\"rs\":1}", &d, nullptr));
+    TEST_ASSERT_TRUE(d.resting);
 }
 
 static void test_long_strings_truncate(void) {

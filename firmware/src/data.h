@@ -34,6 +34,7 @@ struct UsageData {
                              //   (the app picks it), not one chosen; shown
                              //   as "Auto: <name>"
     bool unread;             // `ur` 1: a chat finished and hasn't been seen yet
+    bool resting;            // `rs` 1: no Claude at work; absent = one is, or unknown
     int16_t resets_held;     // `rc` Codex reset credits held (0-999); -1 = absent:
                              //   no Resets card
     int8_t  resets_expiry_n; // `rx` how many expiry dates came (0-10); -1 = absent

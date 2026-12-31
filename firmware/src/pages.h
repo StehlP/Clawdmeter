@@ -4,7 +4,8 @@
 // The screens a button set to Next screen (button_action.h) steps through:
 // the meters, a large clock with the date, the board's own state (battery,
 // Bluetooth, version) and, while the app has a 3D printer set, its print and
-// its camera (printer_screen.h), which a sideways swipe swaps. The one shown stays until the next press or
+// its camera (printer_screen.h): one stop, which a sideways swipe swaps, or two
+// without touch. The one shown stays until the next press or
 // an alert. An opaque sheet over the meters, under the top layer (his face,
 // a button's bar, the update screen). Clawd stands on every one, on the bottom
 // edge of the screen or on the printer's bar, unless
@@ -18,8 +19,8 @@ Page pages_shown(void);
 void pages_set_clawd(bool on);   // Clawd on the other screens; clawd_prefs.cpp keeps it
 bool pages_clawd(void);
 void pages_rebuild(void);   // the size or the colours changed; call before the screen is cleaned
-// The printer pages take the touches (a swipe), so a tap there isn't one for
-// Clawd, and while something prints his face doesn't come up over them.
+// The printer pages take the touches (a swipe): a tap there is one for Clawd
+// only once the finger lifts (director_page_tap). While something prints his face doesn't come up over them on its own.
 bool pages_take_touch(void);
 bool pages_hold_face(void);
 void pages_tick(void);      // right before lv_timer_handler(), so nothing raised since shows over it

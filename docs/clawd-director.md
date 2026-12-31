@@ -74,9 +74,9 @@ Continuity rules, as the code enforces them:
   and comes back.
 - The screen never cuts. The face rises over the meters only once he's gone,
   and drops back onto them before he walks on.
-- The normal status line rotates Claude Code's whimsical thinking verbs as
-  the all-is-well indicator. This is the owner's chosen behavior, not an
-  activity report. Keep the spinner and ellipsis. Disconnected is "Waiting";
+- The normal status line rotates Claude Code's whimsical thinking verbs while
+  a Claude is at work, or while the app can't tell. With none at work (`rs`)
+  it holds a still, dim "Idle". Keep the verbs' spinner and ellipsis. Disconnected is "Waiting";
   minimal mode uses fixed status text instead of rotating verbs. With two or
   more accounts (`an`), for 3 s after the app puts another account on the
   device or picks it another way (`al`), and in place of every third verb

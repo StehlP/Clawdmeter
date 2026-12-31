@@ -122,6 +122,16 @@ static void test_swipe(void) {
     TEST_ASSERT_FALSE(swipe_step(&s, false, 0, 0, 480));
     TEST_ASSERT_FALSE(swipe_step(&s, true, 100, 100, 480));
     TEST_ASSERT_TRUE(swipe_step(&s, true, 200, 100, 480));    // either way
+    TEST_ASSERT_FALSE(swipe_tapped(s, false));
+    swipe_step(&s, false, 0, 0, 480);
+    TEST_ASSERT_FALSE(swipe_tapped(s, false));                // nothing was down
+    swipe_step(&s, true, 100, 100, 480);
+    swipe_step(&s, true, 110, 95, 480);
+    TEST_ASSERT_FALSE(swipe_tapped(s, true));                 // still down
+    TEST_ASSERT_TRUE(swipe_tapped(s, false));
+    swipe_step(&s, true, 100, 160, 480);
+    swipe_step(&s, true, 100, 100, 480);
+    TEST_ASSERT_FALSE(swipe_tapped(s, false));                // it went somewhere and back
 }
 
 int main(int, char**) {

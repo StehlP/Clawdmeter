@@ -575,10 +575,10 @@ Clawd, with no animated scenes. This is a board capability, not a user setting.
 C6 boards have no room for the full-size Clawd: their shows are acts in his
 corner seat.
 
-The status line rotates through Claude Code's whimsical thinking verbs when
-all is well. It shows **Waiting** without a connection, **No data** before a
-reading, and **Stale** when the retained reading is old. The verbs are a
-healthy-status indicator, not a report of an active model request. While
+The status line rotates through Claude Code's whimsical thinking verbs while
+Claude is working, and says **Idle** when it isn't (this needs the Claude Code
+hooks; without them the verbs always turn). It shows **Waiting** without a connection, **No data** before a
+reading, and **Stale** when the retained reading is old. While
 connected but waiting for fresh data, the status alternates with **Listening**. Minimal display uses fixed status text.
 
 If updates stop, the meters dim (on the e-paper board they stay black and
@@ -691,7 +691,10 @@ The device can show a Bambu Lab printer's print (percent, time left, layer,
 temperatures) and its camera. On the app's Device page, under **3D printer**,
 type the IP address and access code from the printer's own network page and
 press **Connect**. Set a button to **Next screen** to go to the print; swipe
-sideways to change between the print and the camera.
+sideways to change between the print and the camera (two small dots at the
+bottom show which one you are on). A tap brings up Clawd's face, as on the
+other screens. Next screen goes on to the meters from
+either. On a board without touch it goes through both.
 
 The computer reads the printer over your own network and passes it on over
 Bluetooth, so the app must be running. It only reads: it can't start, stop or

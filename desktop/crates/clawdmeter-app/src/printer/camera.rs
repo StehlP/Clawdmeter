@@ -18,6 +18,8 @@ const ANSWER_WAIT: Duration = Duration::from_secs(8);
 const KEEP_ALIVE: Duration = Duration::from_secs(25);
 /// No picture for this long: start over.
 const NO_PICTURE: Duration = Duration::from_secs(12);
+/// How often the log says how it goes.
+const PACE_EVERY: Duration = Duration::from_secs(30);
 /// JPEG qualities to try, until a strip fits the board's buffer.
 const QUALITIES: [u8; 4] = [62, 45, 30, 15];
 
@@ -60,6 +62,36 @@ impl View {
         self.wanted.store(false, Ordering::Release);
         if let Ok(mut p) = self.picture.lock() {
             *p = Some(picture);
+        }
+    }
+}
+
+/// How the camera's side goes, for the log.
+struct Pace {
+    since: Instant,
+    decoded: u32,
+    decoding: Duration,
+    prepared: u32,
+    preparing: Duration,
+}
+
+impl Pace {
+    fn new() -> Self {
+        Self { since: Instant::now(), decoded: 0, decoding: Duration::ZERO, prepared: 0, preparing: Duration::ZERO }
+    }
+}
+
+impl Drop for Pace {
+    fn drop(&mut self) {
+        let secs = self.since.elapsed().as_secs_f32();
+        if self.decoded > 0 && secs > 1. {
+            log::info!(
+                "camera: {:.1} pictures/s decoded, {:.1} ms each; {} prepared, {:.1} ms each",
+                self.decoded as f32 / secs,
+                self.decoding.as_secs_f32() * 1000. / self.decoded as f32,
+                self.prepared,
+                self.preparing.as_secs_f32() * 1000. / self.prepared.max(1) as f32,
+            );
         }
     }
 }
@@ -203,13 +235,18 @@ fn session(e: &Endpoint, ask: CameraAsk, shared: &SharedState, view: &View, stop
     let mut first = true;
     let mut sent = Sent::default();
     view.start_over();
+    let mut pace = Pace::new();
     while !stop.load(Ordering::Relaxed) {
         while let Some(item) = rtsp::take(&mut s.buf).map_err(|_| Problem::Broken)? {
             let Item::Rtp(packet) = item else { continue };
             let Some(unit) = units.push(&packet) else { continue };
             // An error is a picture that needs one that was missed; the next
             // key picture puts it right.
-            let Ok(Some(picture)) = decoder.decode(&unit) else { continue };
+            let from = Instant::now();
+            let picture = decoder.decode(&unit);
+            pace.decoding += from.elapsed();
+            let Ok(Some(picture)) = picture else { continue };
+            pace.decoded += 1;
             seen = Instant::now();
             if std::mem::take(&mut first) {
                 log::info!("camera: {}x{}", picture.dimensions().0, picture.dimensions().1);
@@ -219,12 +256,18 @@ fn session(e: &Endpoint, ask: CameraAsk, shared: &SharedState, view: &View, stop
                 if view.start_over.swap(false, Ordering::AcqRel) {
                     sent = Sent::default();
                 }
+                let from = Instant::now();
                 // With nothing changed, the next picture is tried.
                 let rgb = Yuv::of(&picture).map(|p| scale(&p, ask.width, ask.height));
                 if let Some(p) = rgb.and_then(|rgb| sent.changes(&rgb, ask.width, Instant::now())) {
                     view.put(p);
                 }
+                pace.prepared += 1;
+                pace.preparing += from.elapsed();
             }
+        }
+        if pace.since.elapsed() > PACE_EVERY {
+            pace = Pace::new();
         }
         tls::read(&mut s.stream, &mut s.buf)?;
         if seen.elapsed() > NO_PICTURE {

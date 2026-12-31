@@ -265,6 +265,9 @@ bool director_take_dismissed(void) {
 // unless Face on tap is off (clawd_tap_react). Seated, he hops first (the
 // act opens on its crouch, so he reacts on the next frame); otherwise he
 // heads straight out.
+// The other pages have him further from an edge: he goes twice as fast.
+static uint16_t peek_leave_pct(void) { return pages_shown() == PAGE_METERS ? PEEK_LEAVE_PCT : PEEK_LEAVE_PCT * 2; }
+
 static void tap_home(int x) {
     TapInput in;
     in.on_meters = beat == B_HOME || beat == B_CORNER;
@@ -273,10 +276,12 @@ static void tap_home(int x) {
     in.peek = clawd_tuning().peek;
     TapReact r = clawd_tap_react(&in);
     if (r == TAP_PEEK_HOP && !mascot_act("jumping", 1, true, PEEK_HOP_PCT)) r = TAP_PEEK;
-    if (r == TAP_PEEK) mascot_leave(PEEK_LEAVE_PCT);
+    if (r == TAP_PEEK) mascot_leave(peek_leave_pct());
     if (r != TAP_NONE) {
         react_anim = NULL;               // he's off to the glass; a queued corner reaction is moot
         peek_x = x;
+        // Hidden on this page: nothing to wait for.
+        if (pages_shown() != PAGE_METERS && !pages_clawd()) mascot_place_away();
         go(B_PEEK);
     }
     device_console().printf("[%lu] director: tap at x %d -> %s\n", (unsigned long)now_ms(), x,
@@ -374,16 +379,26 @@ void director_set_tap_face(bool on) {
     apply_tuning();
 }
 
+static bool page_press = false;   // a press the page kept: maybe a swipe
+
+void director_page_tap(int x) {
+    if (!page_press) return;
+    page_press = false;
+    director_tap(x);
+}
+
 static void indev_cb(lv_event_t* e) {
     (void)e;
+    page_press = false;
     // The firmware-update screen covers everything and takes every tap: one
     // that allows the update mustn't bring his face up over it or end an alert.
     if (ota_ui_visible() || popup_takes_taps()) return;
-    // The printer pages keep their touches; a face up over one still drops.
+    // The printer pages keep their touches until the finger lifts; a face up over one still drops.
     // A tap while he performs over them sends him off.
     const bool on_page = performing && (play_on || pages_clawd());
     if (pages_take_touch() && !on_page && beat != B_SCREENSAVER && beat != B_PEEK && !attention_on) {
         engage();
+        page_press = true;
         return;
     }
     lv_point_t p = { 0, 0 };
@@ -733,7 +748,7 @@ static void run_peek(uint32_t now) {
     const ClawdTuning& t = clawd_tuning();
     switch (step) {
     case 0:  // the hop has landed: he ducks out, quick
-        mascot_leave(PEEK_LEAVE_PCT);
+        mascot_leave(peek_leave_pct());
         next_step();
         break;
     case 1:  // gone: the face rises, curious about the tap

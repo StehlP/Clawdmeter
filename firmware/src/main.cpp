@@ -844,7 +844,10 @@ void loop() {
         last_ble_state = bs;
         idle_set_computer_linked(bs == BLE_STATE_CONNECTED);
         mute_told = false;
-        if (bs != BLE_STATE_CONNECTED) ui_set_unread(false);   // only the computer knows
+        if (bs != BLE_STATE_CONNECTED) {   // only the computer knows
+            ui_set_unread(false);
+            ui_set_resting(false);
+        }
         ui_update_ble_status(bs, ble_get_device_name(), ble_get_mac_address());
     }
 
@@ -911,6 +914,7 @@ void loop() {
             if (usage.has_fable_color) fable_color_set(usage.fable_color);
             ui_update(&usage);
             if (usage.ok) ui_set_unread(usage.unread);
+            ui_set_resting(usage.resting);
             // A prompt (or you're back after a gap): you're at the computer,
             // so a dimmed or dark panel wakes before Clawd notices you. A
             // Stop or tool activity doesn't: Claude working alone isn't you.

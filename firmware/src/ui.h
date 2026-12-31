@@ -28,6 +28,8 @@ bool ui_meters_live(void);
 // The blue dot of the Claude app: a chat finished and hasn't been seen yet.
 // Drawn above everything, the screensaver face included.
 void ui_set_unread(bool unread);
+// No Claude is at work: the status line says "Idle" and holds still.
+void ui_set_resting(bool resting);
 bool ui_alert_shown(void);
 // The computer's wall clock, kept running since its last payload; false when
 // none came. `fmt`: 12 or 24.

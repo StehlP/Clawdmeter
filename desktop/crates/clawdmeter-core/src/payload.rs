@@ -121,6 +121,9 @@ pub struct Payload {
     /// 1 = a chat finished and hasn't been seen yet: the device's blue dot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ur: Option<u8>,
+    /// 1 = the hooks run and no Claude is at work: the status line rests.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rs: Option<u8>,
     /// 1 = the usage numbers are a replay, not a fresh poll (heartbeats and
     /// writes between polls): the rate math ignores them. Fast-clock fields in
     /// the same write still count.
@@ -198,8 +201,8 @@ pub struct Payload {
 /// Every key [`Payload`] can emit, in serialization order.
 pub const PAYLOAD_KEYS: &[&str] = &[
     "s", "sr", "w", "wr", "wf", "st", "acct", "pv", "an", "al", "rc", "rx", "tp", "pd", "rd", "t", "tf", "lt", "so",
-    "wo", "c", "ok", "b", "m", "x", "a", "e", "es", "n", "ur", "rp", "lv", "aa", "pm", "rt", "ss", "pk", "ds", "qs",
-    "qe", "k1", "k2", "k3", "bg", "th", "fc", "ro",
+    "wo", "c", "ok", "b", "m", "x", "a", "e", "es", "n", "ur", "rs", "rp", "lv", "aa", "pm", "rt", "ss", "pk", "ds",
+    "qs", "qe", "k1", "k2", "k3", "bg", "th", "fc", "ro",
 ];
 
 /// The fast-clock keys added in v0.4 (old firmware ignores them).
@@ -484,7 +487,7 @@ impl Payload {
 
     /// JSON for one write of at most `limit` bytes: drop the reset dates
     /// past the [`RX_DEVICE_MAX`] the device shows, the latest first, then
-    /// the unread dot, then shorten the alert message, then drop it, until it fits (Python
+    /// the resting line and the unread dot, then shorten the alert message, then drop it, until it fits (Python
     /// daemon's `encode_payload`). The device counts the dates it wasn't
     /// sent in its "+N more" from `rc`, so its Resets card looks the same.
     pub fn encode(&self, limit: usize) -> Vec<u8> {
@@ -500,6 +503,9 @@ impl Payload {
         // What the device has stored, then the unread dot, can wait for the
         // next write; the alert's text can't.
         if data.len() > limit && p.bg.take().is_some() {
+            data = p.to_json().into_bytes();
+        }
+        if data.len() > limit && p.rs.take().is_some() {
             data = p.to_json().into_bytes();
         }
         if data.len() > limit && p.ur.take().is_some() {
@@ -921,6 +927,7 @@ mod tests {
             es: Some(u32::MAX),
             n: Some(99),
             ur: Some(1),
+            rs: Some(1),
             rp: Some(1),
             lv: Some(5),
             aa: Some(120),
@@ -964,13 +971,14 @@ mod tests {
             let data = pl.encode(500);
             assert!(data.len() <= 500, "{} bytes", data.len());
             // Everything as it was but the dates past the device's six, the
-            // stored button actions and the unread dot.
+            // stored button actions, the resting line and the unread dot.
             let v: serde_json::Value = serde_json::from_slice(&data).unwrap();
             let kept = v["rx"].as_array().map(Vec::len);
             assert!(kept.is_none_or(|n| n >= RX_DEVICE_MAX), "{kept:?} dates");
             let ur = v["ur"].as_u64().map(|n| n as u8);
+            let rs = v["rs"].as_u64().map(|n| n as u8);
             let bg = v["bg"].as_str().map(str::to_owned);
-            let sent = Payload { rx: pl.rx.clone().map(|rx| rx[..kept.unwrap()].to_vec()), ur, bg, ..pl };
+            let sent = Payload { rx: pl.rx.clone().map(|rx| rx[..kept.unwrap()].to_vec()), ur, rs, bg, ..pl };
             assert_eq!(String::from_utf8(data).unwrap(), sent.to_json());
         }
     }
@@ -1008,6 +1016,7 @@ mod tests {
             es: Some(7),
             n: Some(1),
             ur: Some(1),
+            rs: Some(1),
             rp: Some(1),
             lv: Some(3),
             aa: Some(120),

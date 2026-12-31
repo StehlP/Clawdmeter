@@ -822,6 +822,7 @@ struct Tally {
     bytes: usize,
     decode_ms: u32,
     gap_ms: u32,
+    waited: Duration,
 }
 
 impl Tally {
@@ -830,13 +831,14 @@ impl Tally {
         let secs = t.since.map_or(0., |s| s.elapsed().as_secs_f32());
         if t.pictures > 0 && secs > 1. {
             log::info!(
-                "camera: {:.1} pictures/s, {:.1} strips and {:.1} KB each, {:.0} KB/s, {} lost; board: {} ms a strip, \
-                 {} ms between loops",
+                "camera: {:.1} pictures/s, {:.1} strips and {:.1} KB each, {:.0} KB/s, {} lost; {} ms waiting for each; \
+                 board: {} ms a strip, {} ms between loops",
                 t.pictures as f32 / secs,
                 t.strips as f32 / t.pictures as f32,
                 t.bytes as f32 / 1024. / t.pictures as f32,
                 t.bytes as f32 / 1024. / secs,
                 t.lost,
+                t.waited.as_millis() / u128::from(t.pictures),
                 t.decode_ms / t.strips.max(1),
                 t.gap_ms / t.strips.max(1),
             );
@@ -855,6 +857,11 @@ impl CameraSender {
         answered(&mut self.waiting, done);
         self.tally.decode_ms += u32::from(decode);
         self.tally.gap_ms += u32::from(gap);
+    }
+
+    /// The next picture took this long to come, for the log.
+    pub fn waited(&mut self, t: Duration) {
+        self.tally.waited += t;
     }
 
     /// Send one picture, no faster than the board takes it; `halfway` is

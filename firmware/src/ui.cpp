@@ -148,6 +148,8 @@ static uint8_t anim_phase = 0;
 static uint8_t anim_msg_idx = 0;    // counts verb changes (the stale line alternates on it)
 static uint8_t anim_verb_idx = 0;   // the verb shown: the next one that fits the line
 static uint32_t anim_msg_start = 0;
+static bool     resting = false;     // no Claude at work (`rs`)
+static bool     idle_shown = false;  // the line says so
 static const char* frozen_shown = nullptr;   // spinner held still: the word on screen
 // The account on the device (`an`, `al`; ui_set_account), named on the
 // status line for a moment after a switch and, as a reminder, in place of
@@ -734,6 +736,17 @@ void ui_set_unread(bool on) {
     draw_unread();
 }
 
+void ui_set_resting(bool on) { resting = on; }
+
+// The line back to the moving states' colour.
+static void end_idle_line(void) {
+    if (!idle_shown) return;
+    idle_shown = false;
+    lv_obj_set_style_text_color(lbl_anim, THEME_ACCENT, 0);
+    anim_last_ms = 0;
+    frozen_shown = nullptr;
+}
+
 bool ui_pair_hint_visible(void) { return view_state == 0; }
 
 void ui_set_pair_hint(PairHint hint) {
@@ -917,6 +930,7 @@ static void init_usage_screen(lv_obj_t* scr) {
     lv_label_set_text(lbl_anim, "");
     lv_obj_set_style_text_font(lbl_anim, L.status_font, 0);
     themed_text(lbl_anim, TH_ACCENT);
+    idle_shown = false;
     lv_obj_align(lbl_anim, LV_ALIGN_BOTTOM_MID, 0, L.status_y);
 }
 
@@ -1202,6 +1216,7 @@ void ui_set_reset_time(ResetTimeMode mode) {
 }
 
 void ui_apply_theme(void) {
+    idle_shown = false;   // drawn again in the new colours
     for (int i = 0; i < n_themed; i++) paint(themed[i]);
     apply_pair_text();   // its last line follows the hold state
     if (have_last_data) {
@@ -1411,12 +1426,23 @@ void ui_tick_anim(void) {
         // pace the verbs already keep (liveliness). Only verbs the line
         // shows count. The next verb waits for the moment to end, so the
         // one picked now doesn't flash in for the rest of its slot.
-        const bool shows = account_can_show() && now - connected_at_ms >= CONNECTED_SHOW_MS;
+        const bool shows = account_can_show() && !resting && now - connected_at_ms >= CONNECTED_SHOW_MS;
         if (account_verb_turn(&account_moments, now, shows)) {
             account_rev++;
             anim_msg_start = account_verb_start(now, tune.verb_ms);
         }
     }
+
+    // Nothing to think about: one still word, until a Claude is at work.
+    if (resting && s_ble_connected && view_state == 2 && now - connected_at_ms >= CONNECTED_SHOW_MS
+        && !(account_can_show() && account_moment_on(&account_moments, now))) {
+        if (idle_shown) return;
+        idle_shown = true;
+        lv_obj_set_style_text_color(lbl_anim, THEME_DIM, 0);
+        lv_label_set_text(lbl_anim, "Idle");
+        return;
+    }
+    end_idle_line();
 
     if (tune.spinner) {
         if (now - anim_last_ms < spinner_ms[anim_spinner_idx]) return;
@@ -1509,6 +1535,7 @@ static char alert_text[160] = "";
 void ui_set_alert_text(const char* message) {
     if (message && message[0]) {
         alert_active = true;
+        end_idle_line();
         if (message != alert_text) snprintf(alert_text, sizeof(alert_text), "%s", message);
         // Minimal mode: nothing moves, so a long message is cut, not scrolled.
         lv_label_set_long_mode(lbl_anim, minimal_mode() ? LV_LABEL_LONG_DOT

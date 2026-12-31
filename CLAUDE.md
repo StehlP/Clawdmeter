@@ -130,7 +130,7 @@ The app writes one complete JSON object per write to RX
   with `pv`, and the Codex screen never draws the strip.
 - Attention: `b` (alert chime), `m` (ASCII message), `x` (clear).
 - Fast clock: `a` (activity 0–3), `e` + `es` (event `p`/`s`/`b` and its
-  sequence), `n` (active sessions), `ur` (1 = a finished chat not seen yet, the blue dot). `rp:1` marks the usage numbers as a replay
+  sequence), `n` (active sessions), `ur` (1 = a finished chat not seen yet, the blue dot), `rs` (1 = no Claude at work: the status line says Idle). `rp:1` marks the usage numbers as a replay
   (heartbeats and writes between polls): the rate math and reset detector skip
   them, but a new `es` in the same write still fires.
 - Device settings, on every data payload: `k1`/`k2`/`k3` (what the
