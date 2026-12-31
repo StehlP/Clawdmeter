@@ -1539,7 +1539,7 @@ impl SettingsView {
     }
 
     /// A button drawn as a key: its name on the board, then what it does.
-    /// With `gestures`, its double press and long press follow.
+    /// With `gestures`, one line for each of its three presses.
     fn keycap(
         &self,
         t: &Theme,
@@ -1603,43 +1603,60 @@ impl SettingsView {
                         if open { t.focus } else { t.mute },
                     )),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .min_w_0()
-                    .child(icon(glyph, 16., if listening { t.focus } else { t.dim }))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(15.))
-                            .text_color(label_color)
-                            .when(mono, |d| d.font_family(FONT_MONO).text_size(px(13.5)))
-                            .child(label),
-                    ),
-            )
-            .child(div().truncate().text_size(px(12.)).text_color(t.mute).child(hint))
-            .when(gestures, |d| {
-                d.children([Gesture::Double, Gesture::Hold].map(|g| {
-                    let a = self.settings.buttons.get(b, g);
+            .when(!gestures, |d| {
+                d.child(
                     div()
                         .flex()
-                        .gap(px(5.))
+                        .items_center()
+                        .gap(px(8.))
                         .min_w_0()
-                        .text_size(px(12.))
-                        .text_color(t.mute)
-                        .child(div().flex_shrink_0().child(format!("{}:", g.label())))
+                        .child(icon(glyph, 16., if listening { t.focus } else { t.dim }))
                         .child(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .when(a != ButtonAction::None, |d| d.text_color(t.text))
-                                .child(self.action_label(b, g)),
-                        )
-                }))
+                                .text_size(px(15.))
+                                .text_color(label_color)
+                                .when(mono, |d| d.font_family(FONT_MONO).text_size(px(13.5)))
+                                .child(label),
+                        ),
+                )
+                .child(div().truncate().text_size(px(12.)).text_color(t.mute).child(hint))
             })
+            .when(gestures, |d| d.children(Gesture::ALL.map(|g| self.press_line(t, b, g))))
+    }
+
+    /// One of a keycap's three presses: its name, then its action's icon and
+    /// label, the names in a column of their own so the actions line up.
+    fn press_line(&self, t: &Theme, b: Button, g: Gesture) -> gpui::Div {
+        let action = self.settings.buttons.get(b, g);
+        let listening = self.recording == Some(b) && self.button_gesture == g;
+        let (glyph, label) = match (listening, action) {
+            (true, _) => ("keyboard", "Press keys…".to_owned()),
+            (false, ButtonAction::Scene(s)) => (action_icon(action), scene_line(s)),
+            _ => (action_icon(action), self.action_label(b, g)),
+        };
+        let color = match action {
+            _ if listening => t.focus,
+            _ if self.script_error(b, g).is_some() => t.bad,
+            ButtonAction::None => t.mute,
+            _ => t.text,
+        };
+        let name = match g {
+            Gesture::Press => "Press",
+            Gesture::Double => "Double",
+            Gesture::Hold => "Long",
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .min_w_0()
+            .child(div().w(px(44.)).flex_shrink_0().text_size(px(12.)).text_color(t.mute).child(name))
+            .when(listening || action != ButtonAction::None, |d| {
+                d.child(icon(glyph, 14., if listening { t.focus } else { t.dim }))
+            })
+            .child(div().min_w_0().truncate().text_size(px(13.)).text_color(color).child(label))
     }
 
     /// What a press does, a script by its file's name.
@@ -2859,6 +2876,15 @@ fn action_icon(a: ButtonAction) -> &'static str {
         ButtonAction::Media(MediaKey::VolumeDown) => "volume-1",
         ButtonAction::Media(MediaKey::VolumeUp) => "volume-2",
         ButtonAction::Media(MediaKey::Mute) => "volume-x",
+    }
+}
+
+/// A scene on a keycap, beside Clawd's icon.
+fn scene_line(s: Scene) -> String {
+    if s == Scene::RANDOM {
+        "Random Clawd".into()
+    } else {
+        s.label().into()
     }
 }
 
