@@ -122,6 +122,9 @@ static bool settled(uint32_t now) {
            !mascot_busy();
 }
 
+// Off the screen, whichever draws him: the mascot, or the page shown.
+static bool clawd_away(void) { return mascot_away() && pages_clawd_gone(); }
+
 static void engage(void) { last_engagement = now_ms(); }
 
 // The performer walks on from the left edge, where the corner Clawd just
@@ -143,7 +146,7 @@ static void play_start(uint8_t at) {
     step = at;
     // Taken off the other pages, his seat is hidden there: no walk out of it
     // that nobody sees.
-    if (pages_shown() != PAGE_METERS && !pages_clawd() && performer_available()) {
+    if (pages_hide_mascot() && performer_available()) {
         mascot_place_away();
         step = 2;
     }
@@ -293,7 +296,7 @@ static void tap_home(int x) {
         react_anim = NULL;               // he's off to the glass; a queued corner reaction is moot
         peek_x = x;
         // Hidden on this page: nothing to wait for.
-        if (pages_shown() != PAGE_METERS && !pages_clawd()) mascot_place_away();
+        if (pages_hide_mascot()) mascot_place_away();
         go(B_PEEK);
     }
     device_console().printf("[%lu] director: tap at x %d -> %s\n", (unsigned long)now_ms(), x,
@@ -361,6 +364,14 @@ bool director_play(int scene) {
     return true;
 }
 
+bool director_peeking(void) { return beat == B_PEEK; }
+
+bool director_takes_clawd(void) {
+    if (face_visible() || performer_visible()) return true;
+    return beat == B_PEEK || beat == B_SCREENSAVER || beat == B_FACE_HOME || beat == B_RUN_HOME ||
+           (beat == B_SHOW && performer_available());
+}
+
 bool director_playing(void) { return performing && play_on; }
 
 void director_set_attn_anim(int seconds) {
@@ -399,6 +410,8 @@ void director_set_calm(int calm) {
 const char* director_greeting(void) { return beat == B_GREET && step < 2 ? greet_text : NULL; }
 
 static bool page_press = false;   // a press the page kept: maybe a swipe
+
+void director_page_tap_taken(void) { page_press = false; }
 
 void director_page_tap(int x) {
     if (!page_press) return;
@@ -588,7 +601,7 @@ static void run_show(uint32_t now) {
         next_step();
         break;
     case 2:  // gone: he walks back on, full size, in front of the meters
-        if (!mascot_away()) return;
+        if (!clawd_away()) return;
         perform_enter(playing ? 250 : 150);
         next_step();
         break;
@@ -648,7 +661,7 @@ static void run_screensaver(uint32_t now) {
     if (!settled(now)) return;
     switch (step) {
     case 1:
-        if (!mascot_away()) return;
+        if (!clawd_away()) return;
         face_rise();
         next_step();
         break;
@@ -677,7 +690,7 @@ static void run_screensaver(uint32_t now) {
         next_step();
         break;
     case 8:  // off screen: the face comes back up
-        if (performer_visible() || !mascot_away()) return;
+        if (performer_visible() || !clawd_away()) return;
         performing = false;
         face_rise();
         step = 2;
@@ -734,7 +747,7 @@ static void run_attention(uint32_t now) {
     if (step == 0) {
         if (attn_anim_running(now)) {
             // Hidden on this page: no walk out of his seat to wait for.
-            if (!mascot_in_attention() && pages_shown() != PAGE_METERS && !pages_clawd() && performer_available())
+            if (!mascot_in_attention() && pages_hide_mascot() && performer_available())
                 mascot_place_away();
             mascot_attention(true);
         } else {
@@ -779,7 +792,7 @@ static void run_peek(uint32_t now) {
         next_step();
         break;
     case 1:  // gone: the face rises, curious about the tap
-        if (!mascot_away()) return;
+        if (!clawd_away()) return;
         face_rise_toward(peek_x);
         peek_up_at = now;
         next_step();
@@ -830,7 +843,7 @@ static void run_greet(uint32_t now) {
 // True when he started one.
 static bool greet_due(uint32_t now) {
     const Scenery& s = scenery_now();
-    if (!clawd_tuning().reactions || (pages_shown() != PAGE_METERS && !pages_clawd())) return false;
+    if (!clawd_tuning().reactions || (pages_hide_mascot() && pages_shown() != PAGE_SESSIONS)) return false;
     if (s.midnight && party_year != s.year) {
         party_year = s.year;
         greet_pending = true;
@@ -876,7 +889,8 @@ static void run_home(uint32_t now) {
     const bool live = ui_meters_live();
     QuietInput q = { now, last_engagement, signals_hooks_seen(), window_not_started, live };
     if (screensaver_ready(&q, &clawd_tuning())) { go(B_SCREENSAVER); return; }
-    if (live && signals_hooks_seen() && show_gate_ready(&show_gate, now, &clawd_tuning()))
+    // The sessions page has its own ways to celebrate.
+    if (live && pages_shown() != PAGE_SESSIONS && signals_hooks_seen() && show_gate_ready(&show_gate, now, &clawd_tuning()))
         go(B_SHOW);
 }
 

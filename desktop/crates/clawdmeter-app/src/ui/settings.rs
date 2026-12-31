@@ -1071,6 +1071,19 @@ impl SettingsView {
                     });
                 }),
             ));
+            let me = cx.entity().downgrade();
+            let names = self.settings.session_names;
+            pane = pane.child(field(
+                t,
+                "Project names",
+                "Writes each project's name under its planet on the sessions screen.",
+                toggle(t, "session-names", names, true, move |_, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.session_names = !names);
+                        cx.notify();
+                    });
+                }),
+            ));
             if let Some(mut b) = board.copied() {
                 if custom {
                     // Only the live profile identifies the panel. Keep its revision

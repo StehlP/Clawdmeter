@@ -153,6 +153,7 @@ void ble_camera_link(bool) {}
 void ble_send_camera_ack(uint8_t frame, uint8_t strip, uint32_t, uint32_t) { printf("[sim] TX cam ack %u %u\n", frame, strip); }
 void ble_send_dismiss(void) { printf("[sim] TX {\"dismiss\":true}\n"); }
 void ble_send_next_account(void) { printf("[sim] TX {\"next\":true}\n"); }
+void ble_send_open(int id) { printf("[sim] TX {\"open\":%d}\n", id); }
 bool ble_send_run(int press) {
     if (ble_get_state() != BLE_STATE_CONNECTED) return false;
     printf("[sim] TX {\"run\":%d}\n", press);

@@ -20,6 +20,7 @@
 #include "printer.h"
 #include "printer_screen.h"
 #include "scenery_view.h"
+#include "sessions_screen.h"
 #include "theme.h"
 #include "ui.h"
 
@@ -154,6 +155,7 @@ static int free_bottom(const DisplayGeometry& g) {
 
 // Clawd's floor on the page shown, and his spot on it.
 static void stand_clawd(void) {
+    mascot_cover(page == PAGE_SESSIONS);
     if (page == PAGE_METERS || minimal_mode()) {
         mascot_sign(director_greeting());   // an alert is in the status line
         mascot_stand(0, -1);
@@ -291,6 +293,7 @@ static void build(void) {
     lv_obj_set_style_bg_opa(sheet, LV_OPA_COVER, 0);
     switch (page) {
     case PAGE_CLOCK:  build_clock(g); break;
+    case PAGE_SESSIONS: sessions_build(sheet); break;
     case PAGE_PRINT:  printer_build_progress(sheet); break;
     case PAGE_CAMERA: printer_build_camera(sheet); break;
     default:          build_board(g); break;
@@ -300,6 +303,7 @@ static void build(void) {
 
 void pages_rebuild(void) {
     scenery_unbuild();
+    sessions_unbuild();
     if (sheet) lv_obj_delete(sheet);
     sheet = digits = date = nullptr;
     for (lv_obj_t*& r : rows) r = nullptr;
@@ -312,7 +316,7 @@ void pages_home(void) {
 }
 
 static bool page_exists(Page p) {
-    return p == PAGE_PRINT ? printer_present() : p == PAGE_CAMERA ? printer_has_camera() : true;
+    return p == PAGE_SESSIONS ? sessions_present() : p == PAGE_PRINT ? printer_present() : p == PAGE_CAMERA ? printer_has_camera() : true;
 }
 
 void pages_next(void) {
@@ -331,12 +335,16 @@ void pages_set_clawd(bool on) {
 }
 bool pages_clawd(void) { return clawd_on; }
 
-bool pages_take_touch(void) { return page == PAGE_PRINT || page == PAGE_CAMERA; }
-bool pages_hold_face(void) { return pages_take_touch() && printer_busy(); }
+bool pages_hide_mascot(void) { return page == PAGE_SESSIONS || (page != PAGE_METERS && !clawd_on); }
+bool pages_clawd_gone(void) { return page != PAGE_SESSIONS || sessions_clawd_gone(); }
 
-// A sideways swipe swaps the print and the camera; a tap is Clawd's.
+bool pages_take_touch(void) { return page == PAGE_SESSIONS || page == PAGE_PRINT || page == PAGE_CAMERA; }
+bool pages_hold_face(void) { return page == PAGE_SESSIONS ? sessions_busy() : pages_take_touch() && printer_busy(); }
+
+// A sideways swipe swaps the print and the camera; a tap is a planet's, or Clawd's.
 static void swipe_tick(void) {
     static Swipe swipe;
+    static bool on_page = false;       // the finger went down on the page itself, no face over it
     lv_indev_t* indev = lv_indev_get_next(nullptr);
     if (!indev || !pages_take_touch()) {
         swipe = Swipe{};
@@ -345,8 +353,13 @@ static void swipe_tick(void) {
     lv_point_t p;
     lv_indev_get_point(indev, &p);
     const bool down = lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED;
-    if (swipe_tapped(swipe, down) && !popup_takes_taps() && !ota_ui_visible()) director_page_tap(swipe.x0);
+    if (down && !swipe.down) on_page = director_room() == ROOM_METERS && !performer_visible();
+    if (swipe_tapped(swipe, down) && !popup_takes_taps() && !ota_ui_visible()) {
+        if (page == PAGE_SESSIONS && on_page && sessions_tap(swipe.x0, swipe.y0)) director_page_tap_taken();
+        else director_page_tap(swipe.x0);
+    }
     if (!swipe_step(&swipe, down, p.x, p.y, display_geometry().width) || popup_takes_taps() || ota_ui_visible()) return;
+    if (page == PAGE_SESSIONS) return;
     const Page other = page == PAGE_PRINT ? PAGE_CAMERA : PAGE_PRINT;
     if (!page_exists(other)) return;
     page = other;
@@ -356,6 +369,7 @@ static void swipe_tick(void) {
 void pages_tick(void) {
     swipe_tick();
     printer_tick(page == PAGE_CAMERA && sheet);
+    sessions_tick(page == PAGE_SESSIONS && sheet && !minimal_mode());
     if (page == PAGE_METERS) { stand_clawd(); return; }
     if (minimal_mode() || !page_exists(page)) { pages_home(); stand_clawd(); return; }
     if (!sheet) build();
@@ -364,15 +378,17 @@ void pages_tick(void) {
     // holds up an alert.
     mascot_sign(ui_alert_shown() ? ui_alert_message() : director_greeting());
     const bool playing = director_playing();
-    if (clawd_on || ui_alert_shown() || mascot_in_attention()) {
+    const bool own = page == PAGE_SESSIONS;          // he is drawn there, the mascot covered
+    if (clawd_on || own || ui_alert_shown() || mascot_in_attention()) {
         mascot_over(sheet);
     } else {
         const int32_t top = (int32_t)lv_obj_get_child_count(lv_screen_active()) - 1;
         if (lv_obj_get_index(sheet) < top - (playing ? 1 : 0)) lv_obj_move_foreground(sheet);
     }
-    if (clawd_on || playing) performer_over(sheet);
+    if (clawd_on || own || playing) performer_over(sheet);
     if (page == PAGE_CLOCK) { clock_update(); scenery_step(); }
     else if (page == PAGE_BOARD) board_update();
+    else if (own) {}
     else printer_update();
     stand_clawd();   // last: his spot follows what is written there
 }

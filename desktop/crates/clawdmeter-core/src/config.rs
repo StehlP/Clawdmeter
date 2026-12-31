@@ -857,6 +857,8 @@ pub struct Settings {
     pub attention_anim: AttentionAnim,
     /// Pace marker on the device's usage bars (`pm`, default off).
     pub pace_marker: bool,
+    /// The projects' names under the sessions page's planets.
+    pub session_names: bool,
     /// How the device's meters say when a window resets (`rt`, default
     /// the countdown).
     pub reset_time: ResetTime,
@@ -1100,6 +1102,7 @@ impl Settings {
             liveliness: cfg.get("liveliness").map(parse_liveliness).unwrap_or(DEFAULT_LIVELINESS),
             attention_anim: cfg.get("attention_anim").map(AttentionAnim::parse).unwrap_or_default(),
             pace_marker: on_off(cfg.get("pace_marker"), false),
+            session_names: on_off(cfg.get("session_names"), true),
             reset_time: cfg.get("reset_time").map(ResetTime::parse).unwrap_or_default(),
             screensaver: cfg.get("screensaver").map(ScreensaverAfter::parse).unwrap_or_default(),
             tap_face: on_off(cfg.get("tap_face"), true),
@@ -1240,6 +1243,7 @@ impl Settings {
             ("alert_chime", "beep", self.alert_chime, current.alert_chime),
             ("desktop_chime", "", self.desktop_chime, current.desktop_chime),
             ("pace_marker", "", self.pace_marker, current.pace_marker),
+            ("session_names", "", self.session_names, current.session_names),
             ("tap_face", "", self.tap_face, current.tap_face),
             ("greeting", "", self.scenery.greeting, current.scenery.greeting),
             ("evenings", "", self.scenery.evenings, current.scenery.evenings),
@@ -1885,6 +1889,17 @@ mod tests {
         s.theme = DeviceTheme::default();
         s.apply_to(&mut cfg, &paths());
         assert!(cfg.get("theme").is_none());
+    }
+
+    #[test]
+    fn session_names() {
+        assert!(settings("").session_names, "on by default");
+        let mut s = settings("session_names = off\n");
+        assert!(!s.session_names);
+        let mut cfg = ConfigFile::parse("session_names = off\n");
+        s.session_names = true;
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!(cfg.get("session_names"), Some("on"));
     }
 
     #[test]

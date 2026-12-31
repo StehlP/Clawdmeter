@@ -243,7 +243,9 @@ remain in place. On macOS, move Clawdmeter to Applications before setting up
 hooks or Start at login; on Windows, extract it from the zip first.
 
 Hooks let Clawd react to activity and show alerts. The local event log
-contains timestamps, event types, and session IDs. Alerts also store the
+contains timestamps, event types, and session IDs. For the sessions screen,
+the `sessions` folder beside it holds one small file for each recent session:
+its state, its project's folder, and where it runs. Alerts also store the
 notification message or the first question from `AskUserQuestion`, which
 is sent to the device. Prompt text and full tool-call payloads are not
 written to the event log.
@@ -623,7 +625,8 @@ firmware that knows them; older firmware keeps to the press.
   board names it for a moment); **Screen off** turns the screen off until you
   touch it or press a button; **Power off**, for a long press of PWR, switches
   the board off after a countdown; **Nothing** leaves the button to wake the
-  screen. **Next screen** steps from the meters to a large clock with the
+  screen. **Next screen** steps from the meters to your sessions
+  ([below](#sessions-screen)), a large clock with the
   date, then to the board's battery, Bluetooth and version, then to your 3D
   printer if you set one ([below](#3d-printer)), and back; the
   screen you leave it on stays: for an alert Clawd walks on over it and
@@ -686,6 +689,27 @@ re-pair the same way if the keys misbehave.
 
 The LCD-4 has one user button, BOOT. Its PWR key is a hardware reset.
 
+### Sessions screen
+
+Each Claude Code session is a planet turning around Clawd, with someone at a
+desk on it and the project's name below. The color says how it is doing:
+
+- **Gold**, with a blinking "!": it needs you. Clawd points at it.
+- **Orange**: it is working.
+- **Blue**, with a check mark: it is done.
+
+Set a button to **Next screen** to get there. On a touch board, tap a planet
+to bring its session to the front on the computer: the session itself in the
+Claude app, or the window it runs in for a terminal (Windows). Tap the sky for
+Clawd's face. Eight planets fit; past that, "+2" counts the rest, never one
+that needs you. With no session, Clawd has the sky to himself and it says
+IDLE; OFFLINE means the computer isn't connected.
+
+It needs the [hooks](#hooks-and-privacy). A session leaves the screen when its
+terminal's Claude Code ends, or after a while without news: 30 minutes once
+done, 1 hour working, 2 hours waiting. **Project names** in the Device page's
+Display tab hides the names.
+
 ### 3D printer
 
 The device can show a Bambu Lab printer's print (percent, time left, layer,
@@ -744,6 +768,7 @@ seconds and preserves comments and unknown keys when saving.
 | `liveliness` | `3` | How lively Clawd is, `1` (No-nonsense) to `5` (All-nonsense). Set with **Animation silliness** on the Device page. |
 | `attention_anim` | `2m` | How long Clawd points and waves for an alert: `off`, `10s`, `30s` or `2m`. The alert itself is unchanged. Set with **Attention animation** on the Device page. |
 | `pace_marker` | `off` | `on` marks the elapsed share of each usage window on the device's bars and colours them by pace. Set with **Pace marker** on the Device page. |
+| `session_names` | `on` | `off` leaves the project names off the device's sessions screen; they are then not sent. Set with **Project names** on the Device page. |
 | `reset_time` | `countdown` | How the device's reset lines read: `countdown`, `time` (the time of the reset) or `both`. Set with **Reset time** on the Device page. |
 | `screensaver` | `10m` | How long the device sits quiet before Clawd's face covers the meters: `2m`, `5m`, `10m`, `30m`, or `off` for never. Set with **Screensaver** on the Device page. |
 | `tap_face` | `on` | `off` stops a tap on the meters from bringing Clawd's face up. Set with **Face on tap** on the Device page. |

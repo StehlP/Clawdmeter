@@ -238,7 +238,7 @@ impl Printer {
             Some((_, at)) => now - at >= DRIFT_EVERY,
         };
         if due {
-            match link.write_printer(&frame).await {
+            match link.write_frame(&frame).await {
                 Ok(()) => self.sent = Some((frame, now)),
                 Err(e) => log::debug!("printer state not sent: {e}"),
             }

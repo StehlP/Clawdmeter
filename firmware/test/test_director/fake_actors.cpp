@@ -243,6 +243,9 @@ Page fake_page = PAGE_METERS;
 bool fake_pages_clawd = true;
 bool pages_clawd(void) { return fake_pages_clawd; }
 Page pages_shown(void) { return fake_page; }
+bool pages_hide_mascot(void) { return fake_page == PAGE_SESSIONS || (fake_page != PAGE_METERS && !fake_pages_clawd); }
+bool fake_page_clawd_gone = true;
+bool pages_clawd_gone(void) { return fake_page_clawd_gone; }
 bool pages_take_touch(void) { return false; }
 bool pages_hold_face(void) { return false; }
 bool minimal_mode(void) { return false; }

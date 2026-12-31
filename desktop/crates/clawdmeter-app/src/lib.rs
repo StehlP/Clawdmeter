@@ -23,6 +23,7 @@ pub mod logger;
 pub mod onboarding;
 pub mod printer;
 pub mod scripts;
+pub mod sessions;
 pub mod tray;
 pub mod ui;
 

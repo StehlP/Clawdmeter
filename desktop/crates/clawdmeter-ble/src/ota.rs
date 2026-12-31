@@ -51,6 +51,10 @@ pub struct DeviceInfo {
     /// none.
     #[serde(rename = "prn", default)]
     pub printer: u32,
+    /// The sessions page's protocol it speaks (`sessions::PROTOCOL`); 0 for
+    /// none.
+    #[serde(rename = "ssn", default)]
+    pub sessions: u32,
 }
 
 impl DeviceInfo {

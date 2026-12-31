@@ -121,9 +121,10 @@ static void render(const ClawdAnim* a, uint16_t f, bool mirror, lv_image_dsc_t* 
     lv_obj_invalidate(o);
 }
 
+static bool covered = false;
 static void show(lv_obj_t* o, bool on) {
     if (!o) return;
-    if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    if (on && !covered) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
     else               lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -256,6 +257,16 @@ static void draw_lurk(void) {
     // art is authored hanging off the left edge).
     render(anim, frame, true, &big_dsc, big_buf, big_img, lurk_cell,
            right_edge(lurk_feet_y) - anim->w * lurk_cell, lurk_feet_y);
+}
+
+void mascot_cover(bool on) {
+    if (on == covered) return;
+    covered = on;
+    const bool large = mode == M_LURK || mode == M_BIG_IN || mode == M_BIG_ACT || mode == M_BIG_OUT;
+    show(img, !large && mode != M_AWAY);
+    show(big_img, large);
+    if (on) show(sign, false);
+    else    mascot_repaint();
 }
 
 void mascot_repaint(void) {

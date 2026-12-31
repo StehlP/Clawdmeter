@@ -48,6 +48,8 @@ bool mascot_lurk(void);              // QA: start a lurk trip now (seated, PSRAM
 void mascot_place_away(void);        // off screen now (a curtain is covering)
 // Raise him over `under` (a page, pages.h), where he isn't already.
 void mascot_over(lv_obj_t* under);
+// Out of sight whatever he does: the page shown has a Clawd of its own.
+void mascot_cover(bool on);
 // A sign he holds up over his head with these words, whichever size he is;
 // NULL takes it away. Drawn from LVGL shapes behind the official art: his
 // raised hands (`pointing` before he points) hold its lower edge.

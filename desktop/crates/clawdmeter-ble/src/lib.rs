@@ -65,6 +65,7 @@ use btleplug::api::{
 };
 use btleplug::platform::{Adapter, Peripheral};
 use clawdmeter_core::printer::{self, CameraAsk};
+use clawdmeter_core::sessions;
 use futures::{Stream, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
@@ -422,6 +423,8 @@ pub enum DeviceEvent {
     /// TX `{"run":n}`: a button set to "Run a script" was pressed; `n` is
     /// which press it was. The file is this computer's to know.
     Run(u8),
+    /// TX `{"open":n}`: the planet of session `n` was tapped.
+    Open(u8),
     /// TX `{"cam":[w,h,mtu]}`: its camera page is up and wants pictures (said
     /// again every few seconds); `None`, `{"cam":0}`: no more.
     Camera(Option<CameraAsk>),
@@ -449,6 +452,8 @@ pub fn device_event(uuid: Uuid, value: &[u8]) -> Option<DeviceEvent> {
         Some(DeviceEvent::NextAccount)
     } else if let Some(n) = text.strip_prefix("{\"run\":").and_then(|r| r.strip_suffix('}')) {
         n.parse().ok().map(DeviceEvent::Run)
+    } else if let Some(n) = text.strip_prefix("{\"open\":").and_then(|r| r.strip_suffix('}')) {
+        n.parse().ok().map(DeviceEvent::Open)
     } else if let Some(ask) = CameraAsk::parse(value) {
         Some(DeviceEvent::Camera(ask))
     } else if text.contains("\"mute\":") {
@@ -788,9 +793,15 @@ impl DeviceLink {
         self.ota.is_some() && self.info.as_ref().is_some_and(|i| i.printer == printer::PROTOCOL)
     }
 
-    /// Write one printer frame ([`clawdmeter_core::printer`]). It goes to the
-    /// update characteristic, which only the board's owner may write.
-    pub async fn write_printer(&self, frame: &[u8]) -> Result<(), LinkError> {
+    /// The board has the sessions page, and this link can feed it.
+    pub fn shows_sessions(&self) -> bool {
+        self.ota.is_some() && self.info.as_ref().is_some_and(|i| i.sessions == sessions::PROTOCOL)
+    }
+
+    /// Write one printer or sessions frame ([`clawdmeter_core::printer`],
+    /// [`clawdmeter_core::sessions`]). It goes to the update characteristic,
+    /// which only the board's owner may write.
+    pub async fn write_frame(&self, frame: &[u8]) -> Result<(), LinkError> {
         let ota = self.ota.as_ref().ok_or(LinkError::MissingCharacteristic)?;
         write_bounded(&self.peripheral, ota, frame, WriteType::WithResponse).await
     }
@@ -1611,6 +1622,8 @@ mod tests {
         assert_eq!(device_event(TX_UUID, br#"{"run":6}"#), Some(DeviceEvent::Run(6)));
         assert_eq!(device_event(TX_UUID, br#"{"run":"calc.exe"}"#), None);
         assert_eq!(device_event(TX_UUID, br#"{"run":300}"#), None);
+        assert_eq!(device_event(TX_UUID, br#"{"open":12}"#), Some(DeviceEvent::Open(12)));
+        assert_eq!(device_event(TX_UUID, br#"{"open":"claude://x"}"#), None);
         assert_eq!(device_event(TX_UUID, br#"{"err":true}"#), None);
         assert_eq!(device_event(TX_UUID, &[0xff, 0xfe]), None);
         assert_eq!(device_event(RX_UUID, br#"{"dismiss":true}"#), None);

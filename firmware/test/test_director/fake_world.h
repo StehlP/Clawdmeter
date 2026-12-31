@@ -15,6 +15,7 @@ struct FakeWorld {
     bool has_touch;        // BoardCaps.has_touch
 };
 extern FakeWorld world;
+extern bool fake_page_clawd_gone;  // the sessions page's own Clawd has left it
 extern bool fake_pages_clawd;  // he keeps his seat on the other pages
 extern Page fake_page;     // the page shown (pages.h)
 

@@ -10,10 +10,12 @@
 //!   turned off, see [`clawdmeter_core::attention::AlertKind`]);
 //! * `clear` touches `clear-<session id>`;
 //! * `event` appends `<unix_ts> <hook_event_name> <session_id>` to
-//!   `events.log`, rolling it to `events.log.1` past 256 KB.
+//!   `events.log`, rolling it to `events.log.1` past 256 KB;
+//! * all three keep `sessions/<session id>.json` ([`crate::sessions`]).
 //!
 //! `alert event` / `clear event` do both from one read of stdin. Only the
-//! event name and session id are recorded, never the prompt or the tool call.
+//! event name, the session's id, its folder and where it runs are recorded,
+//! never the prompt or the tool call.
 //! Hook stdout can reach the model, so the hook prints nothing and always
 //! exits 0. The file formats match the legacy `attention-hook.sh` byte for
 //! byte apart from the alert's `k`, which older readers ignore.
@@ -235,6 +237,9 @@ pub fn main(args: &[String]) -> i32 {
         let state = clawdmeter_core::Paths::for_user().state_dir;
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         run(mode, &input, &state, now);
+        if let Ok(v) = serde_json::from_str::<Value>(&input) {
+            let _ = crate::sessions::note(&v, &crate::sessions::Origin::from_env(), &state, now);
+        }
     }
     0
 }

@@ -44,6 +44,8 @@ pressed: `n` is which press it was, gesture × 3 + button (gesture `0` press,
 `1` double press, `2` hold; button `0` primary, `1` secondary, `2` PWR). The
 app runs the file chosen for that press in its own config, once at a time; the
 device never names a file.
+It sends `{"open":n}` on TX when someone taps session `n` on its sessions
+screen ("Sessions" below); the app brings that session to the front.
 It sends `{"cam":[w,h,mtu]}` on TX while its camera page is up, again every
 3 s, and `{"cam":0}` when it leaves ("Printer" below). All of these are sent only while a host is
 connected; nothing is queued.
@@ -89,7 +91,7 @@ A Codex account (a $100 Pro plan: weekly window only, reset credits):
 | `qs`, `qe` | The quiet hours of `ds:1`: minutes until they next begin and next end, each 1–1440. A moment that is now is 1440 away, so inside them `qe` < `qs`. The device has no clock: it counts both down from the write and repeats them every 24 hours, so they hold while the link is down. Sent together with every `ds:1` and never stored; one missing or out of range drops both, and until a pair arrives nothing is quiet. |
 | `ur` | `1` = a chat finished and hasn't been seen since (its next prompt, or a Claude window in front): the device shows a blue dot. Absent = none. Sent while the `done` alert is on. |
 | `rs` | `1` = the hooks run and no Claude is at work (no open turn, no tool in the last minute): the status line says "Idle" and holds still. Absent = one is, or unknown (no hooks, an older app): the line rotates its verbs. |
-| `k1`, `k2`, `k3` | What the primary, secondary and PWR buttons do (a PWR short press). An integer: `0` nothing, `1` Space (held while the button is held: voice push to talk), `2` Shift+Tab, `3` Tab, `4` Enter, `5` Esc, `6` cycle brightness, `7` next account (the device sends `{"next":true}` on TX and the app switches; see above), `8` the device's sounds on or off (it sends `{"mute":true}` or `{"mute":false}` on TX, also once per connection after the first payload, and the app silences its own chime to match), `9` step the volume of its sounds, `10` turn the screen off until a touch or a button, `11` switch the board off after a countdown (a hold's only, in `bg`), `12` the next screen (the meters, a large clock with the date, the board's state, then a 3D printer's print and camera while the app follows one), `13` Clawd's next colour, over the palette's until a `th` with another Clawd colour, `14` run the file the app keeps for this press (`{"run":n}`, above); `0x30000 \| n` Clawd plays scene `n`, `0` a random one (`button_scene_name`); `0x10000 \| hold << 12 \| mods << 8 \| usage` a keyboard shortcut, `usage` a HID keyboard usage `0x04`–`0x73` (A to F24), `mods` the HID modifier bits Ctrl `1`, Shift `2`, Alt `4`, GUI (Cmd/Win/Super) `8`, `hold` `1` = the keys stay down while the button is held, `0` = tapped; `0x20000 \| usage` a HID Consumer usage `1`–`0x3FF` (the app sends Play/Pause `0xCD`, Previous `0xB6`, Next `0xB5`, Volume down `0xEA`, Volume up `0xE9`, Mute `0xE2`; volume repeats while the button is held, the rest tap). Example: Ctrl+Shift+M tapped is `66320` (`0x10310`). Defaults `k1` = `1`, `k2` = `2`, `k3` = `6`; a value outside these fields, or not an integer, is ignored like an absent key (the device keeps its stored action; the app reads an unknown config value as the default). PWR always taps: its press registers on release. On touchless boards a primary press (or a PWR press, where PWR is the only button) first dismisses an alert whatever its action. Sent like `lv` and stored the same way; absent = keep the stored value. Boards ignore the value for a button they don't have; the T4-S3's long BOOT hold, which stands in for a PWR press there, stays brightness. |
+| `k1`, `k2`, `k3` | What the primary, secondary and PWR buttons do (a PWR short press). An integer: `0` nothing, `1` Space (held while the button is held: voice push to talk), `2` Shift+Tab, `3` Tab, `4` Enter, `5` Esc, `6` cycle brightness, `7` next account (the device sends `{"next":true}` on TX and the app switches; see above), `8` the device's sounds on or off (it sends `{"mute":true}` or `{"mute":false}` on TX, also once per connection after the first payload, and the app silences its own chime to match), `9` step the volume of its sounds, `10` turn the screen off until a touch or a button, `11` switch the board off after a countdown (a hold's only, in `bg`), `12` the next screen (the meters, the sessions once the app has sent them, a large clock with the date, the board's state, then a 3D printer's print and camera while the app follows one), `13` Clawd's next colour, over the palette's until a `th` with another Clawd colour, `14` run the file the app keeps for this press (`{"run":n}`, above); `0x30000 \| n` Clawd plays scene `n`, `0` a random one (`button_scene_name`); `0x10000 \| hold << 12 \| mods << 8 \| usage` a keyboard shortcut, `usage` a HID keyboard usage `0x04`–`0x73` (A to F24), `mods` the HID modifier bits Ctrl `1`, Shift `2`, Alt `4`, GUI (Cmd/Win/Super) `8`, `hold` `1` = the keys stay down while the button is held, `0` = tapped; `0x20000 \| usage` a HID Consumer usage `1`–`0x3FF` (the app sends Play/Pause `0xCD`, Previous `0xB6`, Next `0xB5`, Volume down `0xEA`, Volume up `0xE9`, Mute `0xE2`; volume repeats while the button is held, the rest tap). Example: Ctrl+Shift+M tapped is `66320` (`0x10310`). Defaults `k1` = `1`, `k2` = `2`, `k3` = `6`; a value outside these fields, or not an integer, is ignored like an absent key (the device keeps its stored action; the app reads an unknown config value as the default). PWR always taps: its press registers on release. On touchless boards a primary press (or a PWR press, where PWR is the only button) first dismisses an alert whatever its action. Sent like `lv` and stored the same way; absent = keep the stored value. Boards ignore the value for a button they don't have; the T4-S3's long BOOT hold, which stands in for a PWR press there, stays brightness. |
 | `bg` | What a double press and a hold of each button do: 30 hex digits, six values of five digits each, in the `k1`–`k3` codes: the double press of the primary, secondary and PWR buttons, then the hold of each. PWR's two act only on a board that can switch itself off (`BoardCaps::power_off`, the AMOLED 2.16 S3); elsewhere its hold clears the pairing. A button with either set waits 350 ms for a second press (if it has a double press) and taps its press's keys instead of holding them; a hold starts at 600 ms (PWR: about 1.5 s) and can keep keys down, except on PWR (`button_press.h`). Defaults: nothing, but `10` and `11` for PWR. A string of another length or with a non-hex digit is ignored, as is a value the board doesn't know. Absent = keep the stored values; the app leaves it out of a write that would pass 500 bytes. |
 | `th` | Palette: 66 hex digits, eleven `rrggbb` colours run together in this order: background, cards, text, secondary text, accent, green, amber, red, bar track, Clawd, face eyes (`firmware/src/theme_palette.h`). The board repaints live and keeps it in NVS; a string of any other length or with a non-hex digit is ignored. The Clawd colour paints the screensaver face and the sprite: at draw time the official art's body orange and the shaded side of his body become that colour and the same shade of it, while his eyes, props and scenery keep their own colours (`theme_clawd_art`; the frames are never changed). The app sends a preset theme's palette (for the System theme, Dark or Light by the computer's appearance) or the user's own colours; the board doesn't know which. Boards with a 1-bit panel (`BoardCaps.mono_panel`, the e-paper board) ignore it and keep the default palette. Absent = keep the stored palette. Always eleven colours: older firmware drops any other length, so colours added later get keys of their own (`fc`). |
 | `fc` | The Fable overlay's colour (`wf`): six hex digits, `rrggbb`. Each app theme has its own: for the editor presets, the colour in the slot the scheme's published palette names purple (or mauve, violet), whatever it looks like (Catppuccin Mocha mauve `cba6f7`, Dracula `bd93f9`, Gruvbox `d3869b`, Monokai `ae81ff`, Nord nord15 `b48ead`, One Dark `c678dd`, Solarized violet `6c71c4`, Tokyo Night `9d7cd8`) and, since Anthropic's brand palette has no purple, a violet at the brand accents' saturation and lightness for Dark (`9775c7`) and a deeper one for Light (`644294`); Custom has its own (`color_fable`). Sent with `th` on every data payload but a Codex one (`pv`), and right away when it changes; the board repaints live and keeps it in NVS. Anything but six hex digits is ignored; absent = keep the stored colour, `9775c7` until one arrives. 1-bit panels ignore it. |
@@ -103,7 +105,7 @@ INFO and OTA let the app install firmware over the same link (GATT revision
 INFO reads as one JSON object:
 
 ```json
-{"env":"waveshare_amoled_216","ver":"v1.10.0","rev":"","ota":3342336,"otav":1,"prn":2}
+{"env":"waveshare_amoled_216","ver":"v1.10.0","rev":"","ota":3342336,"otav":1,"prn":2,"ssn":1}
 ```
 
 `env` and `ver` are what the serial `info` command reports, `ota` is the
@@ -239,6 +241,27 @@ below. The last byte is CRC-8/SMBUS over all preceding bytes, excluding the pref
 
 For example, `spi1-000612170f020420ab` encodes a 170×320 ST7789 with 180° rotation,
 inversion enabled and GPIOs 18, 23, 15, 2, 4 and 32.
+
+## Sessions
+
+The Claude Code sessions under way (this fork), sent only to a board whose
+INFO has `ssn` `1`. One frame on the OTA characteristic, first byte `0x12`,
+then JSON:
+
+```json
+{"s":[[1,0,1,"CLAWDMETER",0],[4,3,0,"SITE-WEB",2]],"m":0}
+```
+
+Each entry of `s` is one session, at most 8: its number (1-255, kept for as
+long as it lasts), its look (0-7), its state (`0` waiting for you, `1`
+working, `2` done), its project's name (capitals, at most 10 characters, empty
+when names are hidden) and the number that tells sessions of one folder apart
+(`0` = the only one). `m` is how many more there are; the ones that wait are
+never among them. Sent on a change and repeated every 30 s; after 100 s
+without one the board shows that it is offline rather than guess.
+
+`{"open":n}` on TX is a tap on session `n`. The app looks up the session
+itself, so the board can only ever name one it was told about.
 
 ## Printer
 

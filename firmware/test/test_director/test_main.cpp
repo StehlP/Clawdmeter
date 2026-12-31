@@ -337,6 +337,27 @@ static void test_a_scene_plays_over_another_page(void) {
     fake_pages_clawd = true;
 }
 
+// The sessions page draws him itself: the face waits until he has left it.
+static void test_the_face_waits_for_the_pages_own_clawd(void) {
+    fresh_director();
+    fake_page = PAGE_SESSIONS;
+    fake_page_clawd_gone = false;
+    TEST_ASSERT_FALSE(director_takes_clawd());
+    director_tap(300);
+    TEST_ASSERT_TRUE(director_takes_clawd());
+    TEST_ASSERT_TRUE(director_peeking());
+    run_for(5000);
+    TEST_ASSERT_FALSE(face_visible());
+    fake_page_clawd_gone = true;
+    run_for(2000);
+    TEST_ASSERT_TRUE(face_visible());
+    director_tap(300);                   // back down: the page has him again
+    run_for(8000);
+    TEST_ASSERT_FALSE(face_visible());
+    TEST_ASSERT_FALSE(director_takes_clawd());
+    fake_page = PAGE_METERS;
+}
+
 // Turning the slider down mid-show ends the show gracefully.
 static void test_no_nonsense_ends_a_running_show(void) {
     fresh_director();
@@ -602,6 +623,7 @@ int main(int, char**) {
     RUN_TEST(test_a_button_plays_a_scene);
     RUN_TEST(test_a_button_plays_a_scene_without_full_size_sprite);
     RUN_TEST(test_a_scene_plays_over_another_page);
+    RUN_TEST(test_the_face_waits_for_the_pages_own_clawd);
     RUN_TEST(test_fuzz_one_clawd_with_full_size_sprite);
     RUN_TEST(test_fuzz_one_clawd_without_full_size_sprite);
     RUN_TEST(test_no_nonsense_sits_still_through_everything_but_taps);

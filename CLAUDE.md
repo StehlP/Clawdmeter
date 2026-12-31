@@ -168,6 +168,10 @@ The app writes one complete JSON object per write to RX
   pictures with `{"cam":[w,h,mtu]}` on TX. `docs/protocol.md` "Printer",
   `firmware/src/printer*.cpp`, `clawdmeter-core`'s `printer/` and the app's
   `printer/`. The printer's access code never goes to the board, a log or git.
+- Sessions (this fork): a SESSIONS frame (`0x12`, then JSON) on the OTA
+  characteristic, only when INFO has `ssn:1`; `{"open":n}` on TX is a tap on
+  one. `docs/protocol.md` "Sessions", `firmware/src/sessions*.cpp`,
+  `clawdmeter-core`'s and the app's `sessions.rs`.
 - Device → app: `0x01` on REQ (`…-0004`) when it has no data yet;
   `{"dismiss":true}` on TX (`…-0003`) when a tap or the 2-minute timeout ends
   an alert; `{"next":true}` on TX when a Next account button (preset 7) is

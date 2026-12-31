@@ -24,6 +24,8 @@
 #include "../../hal/input_hal.h"
 #include "../../display_geometry.h"
 #include "../../printer_screen.h"
+#include "../../sessions.h"
+#include "../../sessions_screen.h"
 #include <Arduino.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -143,6 +145,14 @@ static void handle(char* req) {
         unsigned b;
         while (n < sizeof(f) && sscanf(arg + 2 * n, "%2x", &b) == 1) f[n++] = (uint8_t)b;
         printer_on_frame(f, n);
+        reply("ok");
+    } else if (!strcmp(req, "sessions")) {
+        // The JSON of a sessions frame (sessions.h).
+        uint8_t f[SES_FRAME_MAX + 1] = { SES_OP };
+        const size_t n = strlen(arg);
+        if (n > SES_FRAME_MAX) { reply("err too long"); return; }
+        memcpy(f + 1, arg, n);
+        sessions_on_frame(f, n + 1);
         reply("ok");
     } else if (!strcmp(req, "link")) {
         sim_ble_set_link(atoi(arg) != 0);

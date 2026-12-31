@@ -17,6 +17,7 @@
 //! * [`themes`]: the device's colour presets.
 //! * [`rate`]: the slow-clock mood.
 //! * [`printer`]: a Bambu Lab 3D printer's print and camera, for the device.
+//! * [`sessions`]: the Claude Code sessions under way, for the device's page.
 //! * [`engine`]: all of the above as one I/O-free state machine.
 //! * [`autostart`], [`launch`], [`platform`]: start-at-login, the path to
 //!   launch the app by, and host queries.
@@ -44,6 +45,7 @@ pub mod printer;
 pub mod probe;
 pub mod rate;
 pub mod selector;
+pub mod sessions;
 pub mod themes;
 pub mod usage;
 

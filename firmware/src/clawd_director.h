@@ -42,6 +42,7 @@ void director_tap(int x);
 // A tap on a page that swipes, known once the finger lifts. Nothing when its
 // press was already taken (it dropped the face, say).
 void director_page_tap(int x);
+void director_page_tap_taken(void);   // the page had a use for that one
 // While on, the panel is the pairing control (the touch-hold re-pair on
 // boards without a PWR button): a tap on the meters still counts as you
 // being here and dismisses an alert, but Clawd doesn't peek, so the hint
@@ -64,6 +65,11 @@ bool director_play(int scene);
 // He's on for such a scene. It plays over the page shown (pages.h), which
 // stays where it is.
 bool director_playing(void);
+// For a page that draws Clawd itself (the sessions page): he is on as the
+// face or full size, or about to be, so he has to leave the page and stay
+// away. Peeking: because of a tap.
+bool director_takes_clawd(void);
+bool director_peeking(void);
 
 void director_set_liveliness(int level);
 // The screensaver's quiet time in minutes (0 = never); a screensaver it

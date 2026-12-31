@@ -17,6 +17,8 @@
 #include "ota_proto.h"
 #include "printer.h"
 #include "printer_screen.h"
+#include "sessions.h"
+#include "sessions_screen.h"
 
 #define DEVICE_NAME "Clawdmeter"
 
@@ -483,6 +485,10 @@ class OtaCallbacks : public NimBLECharacteristicCallbacks {
             printer_on_frame(v.data(), v.length());
             return;
         }
+        if (v.length() && v.data()[0] == SES_OP) {   // and its sessions (sessions.h)
+            sessions_on_frame(v.data(), v.length());
+            return;
+        }
         ota_on_frame(v.data(), v.length(), info.getConnHandle(), info.getMTU());
     }
 };
@@ -623,10 +629,10 @@ void ble_init(void) {
     // Who this is, for the app: the env picks the update image, the version
     // says whether one is due, `ota` is the update slot's size (0: USB only)
     // and `otav` the update protocol (ota_proto.h). `prn`: it takes the
-    // printer frames (printer.h).
+    // printer frames (printer.h), `ssn`: the sessions (sessions.h).
     info_char = svc->createCharacteristic(INFO_CHAR_UUID, NIMBLE_PROPERTY::READ);
     char info[160];
-    snprintf(info, sizeof(info), "{\"env\":\"%s\",\"ver\":\"%s\",\"rev\":\"%s\",\"ota\":%lu,\"otav\":%d,\"prn\":2}",
+    snprintf(info, sizeof(info), "{\"env\":\"%s\",\"ver\":\"%s\",\"rev\":\"%s\",\"ota\":%lu,\"otav\":%d,\"prn\":2,\"ssn\":1}",
              CLAWD_ENV, CLAWD_VERSION, board_hal_rev(), (unsigned long)ota_slot_size(), OTA_PROTO_VERSION);
     info_char->setValue((const uint8_t*)info, strlen(info));
 
@@ -834,6 +840,14 @@ bool ble_send_run(int press) {
     tx_char->setValue(msg);
     tx_send_event();
     return true;
+}
+
+void ble_send_open(int id) {
+    if (state != BLE_STATE_CONNECTED || !tx_char) return;
+    char msg[16];
+    snprintf(msg, sizeof(msg), "{\"open\":%d}", id);
+    tx_char->setValue(msg);
+    tx_send_event();
 }
 
 void ble_send_camera(int w, int h) {

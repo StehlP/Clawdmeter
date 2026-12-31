@@ -32,6 +32,7 @@ use tokio::task::JoinHandle;
 use crate::claude_app::{ClaudeAppEvent, ClaudeAppWatch};
 use crate::printer::{Printer, PrinterStatus};
 use crate::scripts::{ScriptError, Scripts};
+use crate::sessions::Sessions;
 
 /// Loop tick: events reach the device within about this long.
 const TICK: Duration = Duration::from_millis(500);
@@ -525,6 +526,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
 
     let mut scripts = Scripts::new(&paths);
     let mut printer = Printer::default();
+    let mut sessions = Sessions::new(&paths.state_dir);
     let mut link: Option<DeviceLink> = None;
     let mut hearing = Hearing::default();
     let mut device_events: Option<DeviceEvents> = None;
@@ -677,6 +679,7 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
                         reload_settings(&paths, &mut engine, &mut claude);
                         scripts.run(press, engine.settings());
                     }
+                    DeviceEvent::Open(id) => sessions.open(id),
                     DeviceEvent::Camera(ask) => printer.on_camera_ask(ask, now),
                     DeviceEvent::Muted(muted) => {
                         log::info!("sounds {} on the device", if muted { "off" } else { "on" });
@@ -962,6 +965,8 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             },
         };
         printer.tick(link.as_ref().filter(|l| !updating && l.shows_printer()), now, clock).await;
+        let names = engine.settings().session_names;
+        sessions.tick(link.as_ref().filter(|l| !updating && l.shows_sessions()), names, now).await;
 
         let _ = status.send(Status {
             link: link_state.clone(),
@@ -1112,6 +1117,7 @@ mod tests {
             ota_slot: 1,
             ota_proto: 1,
             printer: 1,
+            sessions: 1,
         }
     }
 

@@ -490,6 +490,30 @@ sends them with every data payload, like `lv`. Serial QA: `screensaver [minutes]
 (the fuzz changes both; off mid-hop, off while an alert interrupts the
 screensaver, a longer quiet time, Face on tap off with the screensaver on).
 
+## The sessions page
+
+`sessions_screen.cpp` draws Clawd itself, in the middle of the planets
+(`sessions.h` has their places and his choice of act). The corner mascot is
+covered there (`mascot_cover`), and the director takes him from the page like
+from his seat: `director_takes_clawd()` tells the page to send him off, and
+every beat that brings him on elsewhere first waits for `pages_clawd_gone()`.
+
+| What | What he does |
+|---|---|
+| A session waits | Points toward it, and only that: no trips, no other act |
+| Some work | At his laptop; now and then the racing car when it is busy (up to 5 sessions) |
+| All done | Dances, skates, plays ball, with rests between |
+| One opens / finishes | Waves / jumps for joy, or the trumpet after 5 minutes of work |
+| No session | Twice the size, no planets: the cloud, the boat, lurking |
+| Every 1 to 2 minutes | The magnifier, or a trip: he walks off, peeks from the edge, comes back |
+| A tap on the sky | He starts, runs off by the nearer edge, and the face rises |
+| An alert or greeting | Holds up its sign for 8 s |
+
+Liveliness counts as elsewhere: with idle acts off he keeps to the laptop and
+pointing. Boards without PSRAM redraw the planets half as often. Native tests:
+`test_sessions`, `test_director`. The simulator's control port takes
+`sessions <JSON>`.
+
 ## The hour, the season and the day
 
 `scenery.h` turns the local time (`t` / `lt`) and the app's switches (payload
