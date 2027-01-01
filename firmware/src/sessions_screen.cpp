@@ -494,9 +494,15 @@ static void draw(lv_event_t* e) {
     pen = &p;
     const uint32_t t = drawn_ms / 300;
 
+    // Each star twinkles once in 24 s, at a moment drawn afresh each time: no
+    // two keep doing it together.
     for (int i = 0; i < STAR_COUNT; i++) {
+        const uint32_t at = t + i * 37;
+        uint32_t h = (at / 80 * 46 + i) * 2654435761u;
+        h = (h ^ h >> 15) * 2246822519u;
+        const uint32_t beat = at % 80 - (h ^ h >> 13) % 77;   // huge before its turn
         const int x = STARS[i][0] * W / 240, y = STARS[i][1] * H / 240, k = U(1) ? U(1) : 1;
-        fill(x, y, x + k, y + k, (i * 5 + t / 2) % 23 == 0 ? 0xf6ecd8 : i % 4 == 0 ? 0x5a6390 : 0x3d4466);
+        fill(x, y, x + k, y + k, beat == 1 || beat == 2 ? 0xf6ecd8 : beat == 0 || beat == 3 ? 0x8f8fa0 : i % 4 == 0 ? 0x5a6390 : 0x3d4466);
     }
     const int n = offline ? 0 : list.count;
     if (n == 0) {
