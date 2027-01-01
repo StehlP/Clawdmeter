@@ -153,6 +153,8 @@ bool payload_parse(const char* json, UsageData* out, const char** err) {
     d.tap_face = pk.isNull() ? -1 : (int8_t)((pk | 1) ? 1 : 0);
     JsonVariant dc = doc["dc"];
     d.scenery = dc.isNull() ? -1 : (int16_t)scenery_clamp(dc | -1);
+    const int sc = doc["sc"] | -1;
+    d.screens = sc >= 0 && sc <= 0x7F ? (int16_t)sc : -1;   // SCREENS_MAX
     JsonVariant ro = doc["ro"];
     d.rotation = -2;
     if (ro.is<int>()) {

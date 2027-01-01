@@ -30,6 +30,7 @@ static int32_t btn_actions[BTN_GESTURE_COUNT][BTN_SLOT_COUNT] = BTN_DEFAULT_TABL
 static DisplaySleepMode display_sleep = DISPLAY_SLEEP_OFF;
 static ResetTimeMode reset_time = RESET_TIME_COUNTDOWN;
 static int scenery_opts = SCENERY_DEFAULT;
+static int screens = SCREENS_DEFAULT;
 
 // E-paper holds its picture: there is nothing to darken, so it keeps off.
 static bool display_sleep_apply(DisplaySleepMode mode) {
@@ -49,6 +50,7 @@ void clawd_prefs_init(void) {
     const int saver = prefs.getUChar("ss_min", CLAWD_SCREENSAVER_DEFAULT_MIN);
     const bool tap = prefs.getUChar("tap_face", 1) != 0;
     scenery_opts = scenery_clamp(prefs.getUChar("scenery", SCENERY_DEFAULT));
+    screens = prefs.getUChar("screens", SCREENS_DEFAULT) & SCREENS_MAX;
     const bool on_pages = prefs.getUChar("page_clawd", 1) != 0;
     const DisplaySleepMode sleep = display_sleep_mode_clamp(prefs.getUChar("disp_sleep", DISPLAY_SLEEP_OFF));
     for (int g = 0; g < BTN_GESTURE_COUNT; g++)
@@ -289,6 +291,18 @@ void scenery_opts_set(int opts) {
     save("scenery", (uint8_t)opts);
     device_console().printf("Scenery: 0x%02x\n", opts);
 }
+
+void screens_set(int s) {
+    s &= SCREENS_MAX;
+    if (s == screens) return;
+    const bool others = (s ^ screens) & SCREENS_ALL;
+    screens = s;
+    save("screens", (uint8_t)s);
+    if (others) pages_rebuild();     // one that is gone goes home by itself (pages_tick)
+    device_console().printf("Screens: 0x%02x\n", s);
+}
+
+int screens_get(void) { return screens; }
 
 int scenery_opts_get(void) { return scenery_opts; }
 

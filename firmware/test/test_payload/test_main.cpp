@@ -183,6 +183,13 @@ static void test_screensaver(void) {
     TEST_ASSERT_EQUAL_INT(0, d.scenery);           // all off
     TEST_ASSERT_TRUE(payload_parse("{\"dc\":47}", &d, nullptr));
     TEST_ASSERT_EQUAL_INT(47, d.scenery);
+    TEST_ASSERT_EQUAL_INT(-1, d.screens);
+    TEST_ASSERT_TRUE(payload_parse("{\"sc\":0}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(0, d.screens);           // the meters alone
+    TEST_ASSERT_TRUE(payload_parse("{\"sc\":127}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(127, d.screens);
+    TEST_ASSERT_TRUE(payload_parse("{\"sc\":128}", &d, nullptr));
+    TEST_ASSERT_EQUAL_INT(-1, d.screens);          // a later app's: keep the saved ones
 }
 
 static void test_reset_time(void) {

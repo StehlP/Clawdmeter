@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <lvgl.h>
 
+#include "data.h"
+
 // The sessions page (pages.h): Clawd in the middle of a black sky, a planet
 // for each Claude Code session (sessions.h) with someone at a desk on it, all
 // turning slowly around him. It exists once the app has sent its sessions.
@@ -17,6 +19,9 @@
 
 void sessions_on_frame(const uint8_t* data, size_t n);   // from the Bluetooth task
 void sessions_tick(bool shown);                          // every loop, from pages_tick()
+
+// The latest usage, for the small figures at its foot (SESSIONS_USAGE_5H, _WEEK).
+void sessions_usage(const UsageData& u);
 
 bool sessions_present(void);
 bool sessions_busy(void);           // one is working or waiting: worth keeping in sight

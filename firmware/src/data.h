@@ -68,6 +68,7 @@ struct UsageData {
     int16_t  screensaver;    // `ss` screensaver after this many quiet minutes, 0-60 (0 = never); -1 = absent
     int8_t   tap_face;       // `pk` 1 = a tap on the meters raises the face, 0 = it doesn't; -1 = absent
     int16_t  scenery;        // `dc` what the hour, season and day change (scenery.h); -1 = absent
+    int16_t  screens;        // `sc` the screens there are (pages.h); -1 = absent
     int8_t   display_sleep;  // `ds` when the panel goes dark on its own: a DisplaySleepMode; -1 = absent
     QuietHours quiet_hours;  // `qs`/`qe` minutes until the quiet hours next begin and end;
                              //      zeroes = absent or out of range (display_sleep.h)

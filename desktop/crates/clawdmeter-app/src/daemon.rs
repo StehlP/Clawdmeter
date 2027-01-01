@@ -965,8 +965,8 @@ pub async fn run(paths: Paths, mut commands: mpsc::UnboundedReceiver<Command>, s
             },
         };
         printer.tick(link.as_ref().filter(|l| !updating && l.shows_printer()), now, clock).await;
-        let names = engine.settings().session_names;
-        sessions.tick(link.as_ref().filter(|l| !updating && l.shows_sessions()), names, now).await;
+        let (names, clear_seen) = (engine.settings().session_names, engine.settings().sessions_clear_seen);
+        sessions.tick(link.as_ref().filter(|l| !updating && l.shows_sessions()), names, clear_seen, now).await;
 
         let _ = status.send(Status {
             link: link_state.clone(),

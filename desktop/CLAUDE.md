@@ -243,6 +243,10 @@ is faked behind `FlashHardware`.
   settings are grouped in tabs, `settings::DeviceTab`),
   `greeting`, `evenings`, `night_sky`, `special_days` (default on) and
   `season` (`auto` by default), sent together as `dc` (`config::Scenery`),
+  `screen_sessions`, `screen_clock`, `screen_board`, `screen_print`,
+  `screen_camera` (default on) and `sessions_usage`
+  (`off`/`session`/`week`/`both`, default off), sent together as `sc`
+  (`config::Screens`), `sessions_clear_seen` (default on, the app's own),
   `display_sleep` (`off`/`quiet`/`computer`, default off, sent as `ds` 0–2:
   when the device's panel goes dark on its own) with `quiet_from` and
   `quiet_to` (`HH:MM`, default `23:00` and `07:00`: the quiet hours, sent

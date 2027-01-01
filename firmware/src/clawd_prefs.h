@@ -35,6 +35,9 @@ int  screensaver_get(void);
 void tap_face_set(bool on);         // apply; saved only when it changes
 bool tap_face_get(void);
 // What the hour, the season and the day change (payload `dc`, scenery.h).
+// The screens there are and what is particular to one (payload `sc`, pages.h).
+void screens_set(int screens);      // apply; saved only when it changes
+int  screens_get(void);
 void scenery_opts_set(int opts);    // apply; saved only when it changes
 int  scenery_opts_get(void);
 void scenery_tick(void);            // follow the clock

@@ -12,6 +12,18 @@
 // a button took him off them (BTN_KIND_CLAWD_PAGES): then the sheet covers him too.
 // The sessions page (sessions_screen.h) has him in its middle, drawn by itself.
 // None of it in minimal mode.
+// Which ones there are is chosen in the app, payload `sc`, a bit each (the
+// meters always are), with what is particular to one above them.
+#define SCREEN_SESSIONS 0x01
+#define SCREEN_CLOCK    0x02
+#define SCREEN_BOARD    0x04
+#define SCREEN_PRINT    0x08
+#define SCREEN_CAMERA   0x10
+#define SCREENS_ALL     0x1F
+#define SESSIONS_USAGE_5H   0x20   // usage in small at the foot of the sessions page
+#define SESSIONS_USAGE_WEEK 0x40
+#define SCREENS_MAX     0x7F
+#define SCREENS_DEFAULT SCREENS_ALL
 enum Page : uint8_t { PAGE_METERS, PAGE_SESSIONS, PAGE_CLOCK, PAGE_BOARD, PAGE_PRINT, PAGE_CAMERA, PAGE_COUNT };
 
 void pages_next(void);

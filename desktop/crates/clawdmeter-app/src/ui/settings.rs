@@ -18,8 +18,8 @@ use clawdmeter_core::buttons::{
 };
 use clawdmeter_core::config::{
     parse_rgb, AlertOn, AttentionAnim, Button, ButtonAction, ClockMode, ColorToken, ConfigFile, DeviceTheme,
-    DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, Scenery, ScreensaverAfter, Season, TimeOfDay,
-    LIVELINESS_MAX,
+    DisplaySleep, Gesture, Palette, QuietHours, ResetTime, Rotation, Scenery, ScreensaverAfter, Season, SessionsUsage,
+    TimeOfDay, LIVELINESS_MAX,
 };
 use clawdmeter_core::platform::{Appearance, AppearanceWatch};
 use clawdmeter_core::printer::PrinterConfig;
@@ -96,6 +96,8 @@ pub enum DeviceTab {
     /// The clock, the meters, sleep, orientation and colours.
     #[default]
     Display,
+    /// The screens there are, and what is particular to each.
+    Screens,
     /// What Clawd does, and what the hour and the season change.
     Clawd,
     /// The buttons and the chimes.
@@ -108,13 +110,20 @@ pub enum DeviceTab {
 
 impl DeviceTab {
     /// In the order the page shows them.
-    pub const ALL: [DeviceTab; 5] =
-        [DeviceTab::Display, DeviceTab::Clawd, DeviceTab::Controls, DeviceTab::Printer, DeviceTab::Board];
+    pub const ALL: [DeviceTab; 6] = [
+        DeviceTab::Display,
+        DeviceTab::Screens,
+        DeviceTab::Clawd,
+        DeviceTab::Controls,
+        DeviceTab::Printer,
+        DeviceTab::Board,
+    ];
 
     /// Its name on the page.
     pub fn label(self) -> &'static str {
         match self {
             DeviceTab::Display => "Display",
+            DeviceTab::Screens => "Screens",
             DeviceTab::Clawd => "Clawd",
             DeviceTab::Controls => "Buttons & sound",
             DeviceTab::Printer => "3D printer",
@@ -932,6 +941,9 @@ impl SettingsView {
                 ),
             ));
         }
+        if tab == DeviceTab::Screens {
+            pane = pane.child(self.screens_fields(t, cx));
+        }
         if tab == DeviceTab::Clawd {
             let me = cx.entity().downgrade();
             let level = self.settings.liveliness;
@@ -1071,19 +1083,6 @@ impl SettingsView {
                     });
                 }),
             ));
-            let me = cx.entity().downgrade();
-            let names = self.settings.session_names;
-            pane = pane.child(field(
-                t,
-                "Project names",
-                "Writes each project's name under its planet on the sessions screen.",
-                toggle(t, "session-names", names, true, move |_, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.session_names = !names);
-                        cx.notify();
-                    });
-                }),
-            ));
             if let Some(mut b) = board.copied() {
                 if custom {
                     // Only the live profile identifies the panel. Keep its revision
@@ -1199,7 +1198,7 @@ impl SettingsView {
         let now = self.settings.scenery;
         let mut body =
             div().w_full().flex().flex_col().gap(px(6.)).pt(px(18.)).child(subheading(t, "Through the year"));
-        let rows: [SceneryRow; 4] = [
+        let rows: [SceneryRow; 3] = [
             (
                 "greeting",
                 "Morning greeting",
@@ -1215,9 +1214,6 @@ impl SettingsView {
                 now.evenings,
                 |s| &mut s.evenings,
             ),
-            ("night-sky", "Night sky", "Stars behind the clock screen from 22:00 to 6:00.", now.night_sky, |s| {
-                &mut s.night_sky
-            }),
             (
                 "special-days",
                 "Special days",
@@ -1240,26 +1236,149 @@ impl SettingsView {
                 }),
             ));
         }
-        let me = cx.entity().downgrade();
-        body.child(field_stacked(
-            t,
-            "Season",
-            "Snow, petals, a sun or falling leaves behind the clock screen. Auto follows the date, in the northern \
-             hemisphere. Give a button Next screen to reach the clock.",
-            div().flex().child(segmented(
-                t,
-                "season",
-                &Season::ALL.map(|s| (s, season_label(s))),
-                &now.season,
-                true,
-                move |season, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.scenery.season = season);
-                        cx.notify();
-                    });
-                },
-            )),
-        ))
+        body
+    }
+
+    /// The screens Next screen steps through, each with what is particular to it.
+    fn screens_fields(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let (now, scenery) = (self.settings.screens, self.settings.scenery);
+        let part =
+            |title: &'static str| div().w_full().flex().flex_col().gap(px(6.)).pt(px(18.)).child(subheading(t, title));
+        let switch =
+            |id: &'static str, label: &'static str, help: &'static str, on: bool, set: fn(&mut Settings, bool)| {
+                let me = cx.entity().downgrade();
+                field(
+                    t,
+                    label,
+                    help,
+                    toggle(t, id, on, true, move |_, _, cx| {
+                        let _ = me.update(cx, |v, cx| {
+                            v.save(|s, _| set(s, !on));
+                            cx.notify();
+                        });
+                    }),
+                )
+            };
+
+        let mut sessions = part("Sessions").child(switch(
+            "screen-sessions",
+            "Show this screen",
+            "A planet for each Claude Code session, around Clawd.",
+            now.sessions,
+            |s, on| s.screens.sessions = on,
+        ));
+        if now.sessions {
+            let me = cx.entity().downgrade();
+            sessions = sessions
+                .child(field(
+                    t,
+                    "Usage",
+                    "Writes how much you have used, small, in the bottom corners.",
+                    segmented(
+                        t,
+                        "sessions-usage",
+                        &SessionsUsage::ALL.map(|u| (u, sessions_usage_label(u))),
+                        &now.usage,
+                        true,
+                        move |usage, _, cx| {
+                            let _ = me.update(cx, |v, cx| {
+                                v.save(|s, _| s.screens.usage = usage);
+                                cx.notify();
+                            });
+                        },
+                    ),
+                ))
+                .child(switch(
+                    "session-names",
+                    "Project names",
+                    "Writes each project's name under its planet.",
+                    self.settings.session_names,
+                    |s, on| s.session_names = on,
+                ))
+                .child(switch(
+                    "sessions-clear-seen",
+                    "Clear once seen",
+                    "A finished session leaves as soon as you have opened it. Off, it stays for half an hour.",
+                    self.settings.sessions_clear_seen,
+                    |s, on| s.sessions_clear_seen = on,
+                ));
+        }
+
+        let mut clock = part("Clock").child(switch(
+            "screen-clock",
+            "Show this screen",
+            "A large clock with the date.",
+            now.clock,
+            |s, on| s.screens.clock = on,
+        ));
+        if now.clock {
+            let me = cx.entity().downgrade();
+            clock = clock
+                .child(switch(
+                    "night-sky",
+                    "Night sky",
+                    "Stars behind the clock from 22:00 to 6:00.",
+                    scenery.night_sky,
+                    |s, on| s.scenery.night_sky = on,
+                ))
+                .child(field_stacked(
+                    t,
+                    "Season",
+                    "Snow, petals, a sun or falling leaves behind the clock. Auto follows the date, in the northern \
+                     hemisphere.",
+                    div().flex().child(segmented(
+                        t,
+                        "season",
+                        &Season::ALL.map(|s| (s, season_label(s))),
+                        &scenery.season,
+                        true,
+                        move |season, _, cx| {
+                            let _ = me.update(cx, |v, cx| {
+                                v.save(|s, _| s.scenery.season = season);
+                                cx.notify();
+                            });
+                        },
+                    )),
+                ));
+        }
+
+        let board = part("Board status").child(switch(
+            "screen-board",
+            "Show this screen",
+            "The battery, Bluetooth, and the board's name and version.",
+            now.board,
+            |s, on| s.screens.board = on,
+        ));
+        let printer = part("3D printer")
+            .child(switch(
+                "screen-print",
+                "Print progress",
+                "Shown once a printer is set up in the 3D printer tab.",
+                now.print,
+                |s, on| s.screens.print = on,
+            ))
+            .child(switch(
+                "screen-camera",
+                "Camera",
+                "The printer's camera, on boards that can show it.",
+                now.camera,
+                |s, on| s.screens.camera = on,
+            ));
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .pt(px(10.))
+                    .text_size(px(13.))
+                    .text_color(t.dim)
+                    .child("A button set to Next screen steps through these. The usage meters always come first."),
+            )
+            .child(sessions)
+            .child(clock)
+            .child(board)
+            .child(printer)
     }
 
     /// The board's colours: a card per preset, each a small preview in its
@@ -3515,6 +3634,15 @@ fn screensaver_label(a: ScreensaverAfter) -> &'static str {
     }
 }
 
+fn sessions_usage_label(u: SessionsUsage) -> &'static str {
+    match u {
+        SessionsUsage::Off => "Off",
+        SessionsUsage::Session => "Session",
+        SessionsUsage::Week => "Week",
+        SessionsUsage::Both => "Both",
+    }
+}
+
 fn season_label(s: Season) -> &'static str {
     match s {
         Season::Off => "Off",
@@ -3695,7 +3823,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(|_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
         cx.simulate_resize(gpui::size(px(900.), px(4000.)));
         let saved = || Settings::load(&paths).unwrap().printer;
-        click(cx, "device-tab-3");
+        click(cx, "device-tab-4");
         click(cx, "printer-ip");
         cx.simulate_input("192,168.1.x50");
         cx.simulate_keystrokes("enter");
@@ -3725,7 +3853,7 @@ mod tests {
             let p = paths.clone();
             let (_, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
             cx.simulate_resize(gpui::size(px(2400.), px(1600.)));
-            click(cx, "device-tab-2");
+            click(cx, "device-tab-3");
             click(cx, "button-pwr");
             assert_eq!(cx.debug_bounds("button-pwr-next-account").is_some(), offered, "{config}");
             if offered {
@@ -3746,12 +3874,12 @@ mod tests {
         // its own (no app column around it) the page doesn't wrap the theme
         // cards, so it's wider than the app's.
         cx.simulate_resize(gpui::size(px(2400.), px(2000.)));
-        click(cx, "device-tab-2");
+        click(cx, "device-tab-3");
         click(cx, "reset-chime");
         let text = std::fs::read_to_string(&paths.config_file).unwrap();
         assert!(text.starts_with("# mine\n"), "comments kept: {text}");
         assert!(text.contains("reset_chime = on"), "{text}");
-        click(cx, "device-tab-1");
+        click(cx, "device-tab-2");
         assert!(cx.debug_bounds("liveliness-info-3").is_some(), "the default level's line");
         click(cx, "liveliness-1");
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("liveliness = 1"));
@@ -3767,8 +3895,19 @@ mod tests {
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("pace_marker = on"));
         click(cx, "reset-time-2"); // Both
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("reset_time = both"));
-        // A keycap opens its editor; a choice saves and leaves it open.
-        click(cx, "device-tab-2");
+        click(cx, "device-tab-1");
+        click(cx, "sessions-usage-3"); // Both
+        click(cx, "sessions-clear-seen");
+        click(cx, "season-2"); // Winter
+        click(cx, "screen-clock");
+        click(cx, "screen-camera");
+        let screens = Settings::load(&paths).unwrap();
+        assert_eq!(screens.screens.code(), 31 - 2 - 16 + 96);
+        assert!(!screens.sessions_clear_seen && screens.session_names);
+        assert_eq!(screens.scenery.season, Season::Winter);
+        click(cx, "screen-clock"); // its settings come back with it
+                                   // A keycap opens its editor; a choice saves and leaves it open.
+        click(cx, "device-tab-3");
         click(cx, "button-primary");
         click(cx, "button-primary-key-3"); // Enter
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("button_primary = enter"));
@@ -3856,7 +3995,7 @@ mod tests {
         let text = config();
         assert!(text.contains("color_bg = 000000") && !text.contains("21222c"), "{text}");
 
-        click(cx, "device-tab-1");
+        click(cx, "device-tab-2");
         click(cx, "screensaver-0"); // Off
         assert!(config().contains("screensaver = off"));
         click(cx, "screensaver-4"); // 30 min
@@ -3867,6 +4006,7 @@ mod tests {
         assert!(config().contains("greeting = off"));
         click(cx, "special-days");
         assert!(config().contains("special_days = off"));
+        click(cx, "device-tab-1");
         click(cx, "season-5");
         assert!(config().contains("season = autumn"));
         click(cx, "device-tab-0");
@@ -4087,7 +4227,7 @@ mod tests {
         cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
         let config = || std::fs::read_to_string(&paths.config_file).unwrap();
         let open = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (v.button_open, v.scene_menu));
-        click(cx, "device-tab-2");
+        click(cx, "device-tab-3");
         click(cx, "button-primary");
         click(cx, "button-primary-gesture-1");
         click(cx, "button-primary-scene");
@@ -4124,7 +4264,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
         cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
         let config = || std::fs::read_to_string(&paths.config_file).unwrap();
-        click(cx, "device-tab-2");
+        click(cx, "device-tab-3");
         click(cx, "button-primary");
         click(cx, "button-primary-gesture-1");
         assert!(cx.debug_bounds("button-primary-script").is_none(), "no file yet");
@@ -4169,7 +4309,7 @@ mod tests {
             let (view, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
             cx.simulate_resize(gpui::size(px(2400.), px(2400.)));
             let config = || std::fs::read_to_string(&paths.config_file).unwrap();
-            click(cx, "device-tab-2");
+            click(cx, "device-tab-3");
             click(cx, "button-pwr");
             assert_eq!(cx.debug_bounds("button-pwr-gesture-1").is_some(), offered, "{env}");
             assert!(cx.debug_bounds("button-pwr-power-off").is_none(), "only a long press switches off");
@@ -4217,7 +4357,7 @@ mod tests {
             let p = paths.clone();
             let (_, cx) = cx.add_window_view(move |_, cx| SettingsView::with_usb(p, Page::Device, false, cx));
             cx.simulate_resize(gpui::size(px(2400.), px(1600.)));
-            click(cx, "device-tab-2");
+            click(cx, "device-tab-3");
             for (b, shown) in Button::ALL.into_iter().zip(shown) {
                 assert_eq!(cx.debug_bounds(button_id(b)).is_some(), shown, "{env} {b:?}");
             }
@@ -4242,7 +4382,7 @@ mod tests {
         // every debug bound ever drawn, so gone elements still have one).
         let state = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (v.button_open, v.recording));
         // The shortcut field listens for the next key.
-        click(cx, "device-tab-2");
+        click(cx, "device-tab-3");
         click(cx, "button-secondary");
         click(cx, "button-secondary-shortcut");
         assert_eq!(state(cx), (Some(Button::Secondary), Some(Button::Secondary)));

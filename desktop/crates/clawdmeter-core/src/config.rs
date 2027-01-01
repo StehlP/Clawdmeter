@@ -462,6 +462,79 @@ impl Scenery {
     }
 }
 
+/// `sessions_usage`: the usage written small at the foot of the device's
+/// sessions screen. The numbers are bits of the payload's `sc`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionsUsage {
+    /// None.
+    #[default]
+    Off = 0,
+    /// The 5-hour session's.
+    Session = 1,
+    /// The week's.
+    Week = 2,
+    /// The two of them.
+    Both = 3,
+}
+
+impl SessionsUsage {
+    /// In the order the app shows them.
+    pub const ALL: [SessionsUsage; 4] =
+        [SessionsUsage::Off, SessionsUsage::Session, SessionsUsage::Week, SessionsUsage::Both];
+
+    /// Anything else is off.
+    pub fn parse(v: &str) -> Self {
+        let v = v.trim().to_ascii_lowercase();
+        SessionsUsage::ALL.into_iter().find(|u| u.as_str() == v).unwrap_or_default()
+    }
+
+    /// Its spelling in the config.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SessionsUsage::Off => "off",
+            SessionsUsage::Session => "session",
+            SessionsUsage::Week => "week",
+            SessionsUsage::Both => "both",
+        }
+    }
+}
+
+/// The screens a button set to Next screen steps through, besides the meters,
+/// which are always there (`firmware/src/pages.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Screens {
+    /// `screen_sessions`: the planets.
+    pub sessions: bool,
+    /// `screen_clock`.
+    pub clock: bool,
+    /// `screen_board`: battery, Bluetooth and version.
+    pub board: bool,
+    /// `screen_print`: the 3D printer's progress.
+    pub print: bool,
+    /// `screen_camera`: the 3D printer's camera.
+    pub camera: bool,
+    /// `sessions_usage`.
+    pub usage: SessionsUsage,
+}
+
+impl Default for Screens {
+    fn default() -> Self {
+        Screens { sessions: true, clock: true, board: true, print: true, camera: true, usage: SessionsUsage::Off }
+    }
+}
+
+impl Screens {
+    /// The payload's `sc`.
+    pub fn code(self) -> u8 {
+        u8::from(self.sessions)
+            | u8::from(self.clock) << 1
+            | u8::from(self.board) << 2
+            | u8::from(self.print) << 3
+            | u8::from(self.camera) << 4
+            | (self.usage as u8) << 5
+    }
+}
+
 /// A time of day to the minute, 24-hour, spelled `23:00` in the config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeOfDay(u16);
@@ -859,6 +932,10 @@ pub struct Settings {
     pub pace_marker: bool,
     /// The projects' names under the sessions page's planets.
     pub session_names: bool,
+    /// A finished session leaves that page once you have seen it (default on).
+    pub sessions_clear_seen: bool,
+    /// The device's screens (`sc`, default all).
+    pub screens: Screens,
     /// How the device's meters say when a window resets (`rt`, default
     /// the countdown).
     pub reset_time: ResetTime,
@@ -1103,6 +1180,15 @@ impl Settings {
             attention_anim: cfg.get("attention_anim").map(AttentionAnim::parse).unwrap_or_default(),
             pace_marker: on_off(cfg.get("pace_marker"), false),
             session_names: on_off(cfg.get("session_names"), true),
+            sessions_clear_seen: on_off(cfg.get("sessions_clear_seen"), true),
+            screens: Screens {
+                sessions: on_off(cfg.get("screen_sessions"), true),
+                clock: on_off(cfg.get("screen_clock"), true),
+                board: on_off(cfg.get("screen_board"), true),
+                print: on_off(cfg.get("screen_print"), true),
+                camera: on_off(cfg.get("screen_camera"), true),
+                usage: cfg.get("sessions_usage").map(SessionsUsage::parse).unwrap_or_default(),
+            },
             reset_time: cfg.get("reset_time").map(ResetTime::parse).unwrap_or_default(),
             screensaver: cfg.get("screensaver").map(ScreensaverAfter::parse).unwrap_or_default(),
             tap_face: on_off(cfg.get("tap_face"), true),
@@ -1244,6 +1330,12 @@ impl Settings {
             ("desktop_chime", "", self.desktop_chime, current.desktop_chime),
             ("pace_marker", "", self.pace_marker, current.pace_marker),
             ("session_names", "", self.session_names, current.session_names),
+            ("sessions_clear_seen", "", self.sessions_clear_seen, current.sessions_clear_seen),
+            ("screen_sessions", "", self.screens.sessions, current.screens.sessions),
+            ("screen_clock", "", self.screens.clock, current.screens.clock),
+            ("screen_board", "", self.screens.board, current.screens.board),
+            ("screen_print", "", self.screens.print, current.screens.print),
+            ("screen_camera", "", self.screens.camera, current.screens.camera),
             ("tap_face", "", self.tap_face, current.tap_face),
             ("greeting", "", self.scenery.greeting, current.scenery.greeting),
             ("evenings", "", self.scenery.evenings, current.scenery.evenings),
@@ -1307,6 +1399,9 @@ impl Settings {
         }
         if current.screensaver != self.screensaver {
             cfg.set("screensaver", self.screensaver.as_str());
+        }
+        if current.screens.usage != self.screens.usage {
+            cfg.set("sessions_usage", self.screens.usage.as_str());
         }
         if current.scenery.season != self.scenery.season {
             cfg.set("season", self.scenery.season.as_str());
@@ -2029,6 +2124,26 @@ mod tests {
         s.tap_face = false;
         s.apply_to(&mut cfg, &paths());
         assert_eq!(cfg.get("tap_face"), Some("off"));
+    }
+
+    #[test]
+    fn screens() {
+        assert_eq!(settings("").screens.code(), 31, "all of them, without usage (SCREENS_DEFAULT)");
+        assert!(settings("").sessions_clear_seen);
+        let off = "screen_sessions = off\nscreen_clock = off\nscreen_board = off\nscreen_print = off\n";
+        assert_eq!(settings(off).screens.code(), 16);
+        assert_eq!(settings("sessions_usage = Week\n").screens.code(), 31 | 64);
+        assert_eq!(settings("sessions_usage = lots\n").screens.usage, SessionsUsage::Off);
+
+        let mut cfg = ConfigFile::parse("");
+        let mut s = Settings::from_config(&cfg, &paths(), None);
+        s.apply_to(&mut cfg, &paths());
+        assert!(cfg.get("screen_clock").is_none() && cfg.get("sessions_usage").is_none(), "defaults stay out");
+        s.screens = Screens { clock: false, usage: SessionsUsage::Both, ..s.screens };
+        s.sessions_clear_seen = false;
+        s.apply_to(&mut cfg, &paths());
+        assert_eq!((cfg.get("screen_clock"), cfg.get("sessions_usage")), (Some("off"), Some("both")));
+        assert_eq!((cfg.get("sessions_clear_seen"), cfg.get("screen_board")), (Some("off"), None));
     }
 
     #[test]

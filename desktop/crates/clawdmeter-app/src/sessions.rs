@@ -210,7 +210,8 @@ impl Sessions {
         Sessions { state_dir: state_dir.to_path_buf(), host: HostApp::on_this_computer(), ..Sessions::default() }
     }
 
-    fn records(&mut self, now: i64) -> Vec<(String, Record)> {
+    /// The ones to show. `clear_seen`: without those done and seen.
+    fn records(&mut self, now: i64, clear_seen: bool) -> Vec<(String, Record)> {
         let mut all = read_all(&dir(&self.state_dir), SystemTime::now());
         // The app's own look at `/usage` is no session of yours.
         all.retain(|(_, r)| Path::new(&r.d) != self.state_dir);
@@ -228,7 +229,7 @@ impl Sessions {
         }
         let archived = |r: &Record| r.h.as_deref().and_then(|h| self.host.get(h)).is_some_and(|f| f.is_archived);
         all.retain(|(s, r)| {
-            let seen = self.seen.get(s).is_some_and(|(t, from)| *t == r.t && now >= *from);
+            let seen = clear_seen && self.seen.get(s).is_some_and(|(t, from)| *t == r.t && now >= *from);
             !archived(r) && !(seen && r.state(now) == Some(State::Done))
         });
         all
@@ -257,12 +258,12 @@ impl Sessions {
 
     /// One daemon tick. `link` is `None` while there is no board that has the
     /// page and can take a frame.
-    pub async fn tick(&mut self, link: Option<&DeviceLink>, names: bool, now: i64) {
+    pub async fn tick(&mut self, link: Option<&DeviceLink>, names: bool, clear_seen: bool, now: i64) {
         let Some(link) = link else {
             self.sent = None;
             return;
         };
-        let records = self.records(now);
+        let records = self.records(now, clear_seen);
         let frame = self.tracker.frame(&records, names, now);
         if self.sent.as_ref().is_some_and(|(f, at)| *f == frame && now - at < REPEAT_EVERY) {
             return;
@@ -560,7 +561,7 @@ mod tests {
         let mut s = Sessions::new(&d);
         s.host = HostApp { roots: vec![d.join("app")], ..HostApp::default() };
         let left = |s: &mut Sessions, now: i64| {
-            let mut v: Vec<String> = s.records(now).into_iter().map(|(s, _)| s).collect();
+            let mut v: Vec<String> = s.records(now, true).into_iter().map(|(s, _)| s).collect();
             v.sort();
             v.join(" ")
         };
@@ -575,6 +576,7 @@ mod tests {
         host("local_a", 1012, false);
         // The time of the file itself is what tells it changed.
         s.host.files.clear();
+        assert_eq!(s.records(1014, false).len(), 3, "kept when they aren't to be cleared");
         assert_eq!(left(&mut s, 1014), "b c");
         ev("a", "Notification", Some("local_a"), 1060);
         assert_eq!(left(&mut s, 1062), "b c");
@@ -627,7 +629,7 @@ mod tests {
         old.set_modified(long_ago).unwrap();
         drop(old);
         let mut s = Sessions::new(&d);
-        let got = s.records(100);
+        let got = s.records(100, true);
         assert_eq!(got.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["mine"]);
         assert!(!d.join("sessions/old.json").exists());
         let _ = fs::remove_dir_all(&d);

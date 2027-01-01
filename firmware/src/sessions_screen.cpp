@@ -11,9 +11,11 @@
 #include "clawd_anim.h"
 #include "clawd_director.h"
 #include "clawd_policy.h"
+#include "clawd_prefs.h"
 #include "display_geometry.h"
 #include "hal/board_caps.h"
 #include "hal/console.h"
+#include "pages.h"
 #include "performer.h"
 #include "pixel_text.h"
 #include "sessions.h"
@@ -105,7 +107,7 @@ static const char* rows_of(char c) {
                                             "74717", "74757", "71222", "75757", "75717" };
     if (c >= 'A' && c <= 'Z') return LETTERS[c - 'A'];
     if (c >= '0' && c <= '9') return DIGITS[c - '0'];
-    return c == '-' ? "00700" : c == '_' ? "00007" : c == '.' ? "00002" : c == '+' ? "02720" : "00000";
+    return c == '-' ? "00700" : c == '_' ? "00007" : c == '.' ? "00002" : c == '+' ? "02720" : c == '%' ? "51245" : "00000";
 }
 
 static int  text_width(const char* s, int k) { return ((int)strlen(s) * 4 - 1) * k; }
@@ -130,6 +132,15 @@ static void text(const char* s, int x, int y, int k, uint32_t hex) {
             }
         }
     }
+}
+
+// What of a row near the bottom is clear of the glass's round corners.
+static void inside(int y, int* x0, int* x1) {
+    panel_row_span(W, H, round_panel, y, x0, x1);
+    if (round_panel) return;
+    const int r = (W < H ? W : H) * 15 / 100, in = y - (H - r);
+    if (in > 0) *x0 = in >= r ? r : r - (int)sqrtf((float)(r * r - in * in));
+    *x1 = W - *x0;
 }
 
 // ---- Planets ----
@@ -422,6 +433,58 @@ static void draw_link(const Spot& p, int state, int i) {
     }
 }
 
+// The stars, on the 240 grid: scattered by chance, then picked for hardly any
+// three in an even row, which the eye finds at once.
+static const uint8_t STARS[][2] = {
+    { 121, 159 }, { 98, 71 }, { 38, 50 }, { 224, 176 }, { 4, 89 }, { 131, 121 }, { 232, 157 }, { 23, 88 },
+    { 144, 160 }, { 182, 13 }, { 189, 100 }, { 46, 183 }, { 118, 188 }, { 111, 43 }, { 46, 63 }, { 16, 31 },
+    { 36, 132 }, { 19, 201 }, { 179, 101 }, { 205, 194 }, { 230, 29 }, { 77, 55 }, { 175, 60 }, { 188, 206 },
+    { 110, 230 }, { 71, 236 }, { 56, 104 }, { 74, 90 }, { 210, 14 }, { 229, 4 }, { 228, 108 }, { 17, 232 },
+    { 99, 219 }, { 128, 38 }, { 9, 63 }, { 235, 220 }, { 31, 155 }, { 3, 34 }, { 198, 151 }, { 53, 232 },
+    { 221, 54 }, { 87, 5 }, { 7, 131 }, { 130, 140 }, { 20, 104 }, { 52, 166 },
+};
+#define STAR_COUNT ((int)(sizeof(STARS) / sizeof(STARS[0])))
+
+// How much is used, small and grey in the bottom corners: the session's on the
+// left, the week's on the right. Only what is known now: none of it is drawn
+// while the meters themselves are old.
+#define USAGE_HEX      0x6a7096
+#define USAGE_HIGH_HEX 0xc8605a       // from 80 %, where the meters turn red
+static UsageData used = {};
+static int       used_show = 0;       // SESSIONS_USAGE_*, 0 = nothing to show
+
+void sessions_usage(const UsageData& u) {
+    if (!u.ok) return;
+    used = u;
+    if (used_show && stage) lv_obj_invalidate(stage);
+}
+
+static void draw_usage(void) {
+    if (!used_show) return;
+    const int k = text_cell() * 3 / 4 > 2 ? text_cell() * 3 / 4 : 2, y = H - 5 * k - U(round_panel ? 14 : 6);   // in the round, over the "+2"
+    const int kind = usage_meter_kind(&used);
+    int x0, x1;
+    inside(y + 5 * k, &x0, &x1);
+    for (int week = 0; week < 2; week++) {
+        if (!(used_show & (week ? SESSIONS_USAGE_WEEK : SESSIONS_USAGE_5H))) continue;
+        const int pct = (int)lroundf(week && kind != 2 ? used.weekly_pct : used.session_pct);
+        char s[12];
+        snprintf(s, sizeof(s), "%s %d%%", kind == 2 ? "MO" : week ? "7D" : "5H", pct);
+        const int w = text_width(s, k);
+        // A round panel has no corners: either side of the middle.
+        const int x = round_panel ? (week ? W / 2 + U(10) : W / 2 - U(10) - w) : week ? x1 - U(4) - w : x0 + U(4);
+        text(s, x, y, k, pct >= 80 ? USAGE_HIGH_HEX : USAGE_HEX);
+    }
+}
+
+// Which of them there are for this account: no 5-hour limit, or only a spend.
+static int usage_wanted(void) {
+    const int want = screens_get() & (SESSIONS_USAGE_5H | SESSIONS_USAGE_WEEK);
+    if (!want || offline || !used.valid || !ui_meters_live()) return 0;
+    const int kind = usage_meter_kind(&used);
+    return kind == 2 ? SESSIONS_USAGE_5H : kind == 1 ? SESSIONS_USAGE_WEEK : want;
+}
+
 static void draw(lv_event_t* e) {
     static Painter p;
     p.layer = lv_event_get_layer(e);
@@ -431,9 +494,9 @@ static void draw(lv_event_t* e) {
     pen = &p;
     const uint32_t t = drawn_ms / 300;
 
-    for (int i = 0; i < 42; i++) {
-        const int x = (i * 79 + 13) % 240 * W / 240, y = (i * 137 + 29) % 240 * H / 240, k = U(1) ? U(1) : 1;
-        fill(x, y, x + k, y + k, (i * 5 + t / 2) % 23 ? 0x3d4466 : 0xf6ecd8);
+    for (int i = 0; i < STAR_COUNT; i++) {
+        const int x = STARS[i][0] * W / 240, y = STARS[i][1] * H / 240, k = U(1) ? U(1) : 1;
+        fill(x, y, x + k, y + k, (i * 5 + t / 2) % 23 == 0 ? 0xf6ecd8 : i % 4 == 0 ? 0x5a6390 : 0x3d4466);
     }
     const int n = offline ? 0 : list.count;
     if (n == 0) {
@@ -442,6 +505,7 @@ static void draw(lv_event_t* e) {
         draw_actor(clawd);
         if (sign[0] && clawd.on_platform) draw_sign();
         text(word, (W - text_width(word, k)) / 2, mid_y + U(68), k, 0x8f95b8);
+        draw_usage();
         return;
     }
     for (int i = 0; i < n; i++) draw_link(spot[i], list.s[i].state, i);
@@ -470,12 +534,7 @@ static void draw(lv_event_t* e) {
         const int y = s.y + U(s.q + 2), w = text_width(s.label, k);
         // Clear of the glass's round corners.
         int x0, x1;
-        panel_row_span(W, H, round_panel, y + 5 * k, &x0, &x1);
-        if (!round_panel) {
-            const int r = (W < H ? W : H) * 15 / 100, in = y + 5 * k - (H - r);
-            if (in > 0) x0 = in >= r ? r : r - (int)sqrtf((float)(r * r - in * in));
-            x1 = W - x0;
-        }
+        inside(y + 5 * k, &x0, &x1);
         int x = s.x - w / 2;
         if (x > x1 - w - U(5)) x = x1 - w - U(5);
         if (x < x0 + U(5)) x = x0 + U(5);
@@ -484,8 +543,11 @@ static void draw(lv_event_t* e) {
     if (list.more) {
         char more[8];
         snprintf(more, sizeof(more), "+%d", list.more);
-        text(more, (W - text_width(more, k)) / 2, H - 5 * k - U(3), k, 0x8f95b8);
+        // Above the usage where there is no room between its two figures.
+        const int up = used_show && !round_panel && W < 200 ? 6 * k + U(4) : 0;
+        text(more, (W - text_width(more, k)) / 2, H - 5 * k - U(3) - up, k, 0x8f95b8);
     }
+    draw_usage();
     if (!clawd.on_platform) draw_actor(clawd);
     else if (sign[0] && clawd.shown) draw_sign();
 }
@@ -828,6 +890,8 @@ void sessions_tick(bool shown) {
         offline = !offline;
         lv_obj_invalidate(stage);
     }
+    const int wanted = usage_wanted();
+    if (wanted != used_show) { used_show = wanted; lv_obj_invalidate(stage); }
     static uint32_t pop_drawn = 0;
     if (pop_ms >= 0 && now - pop_drawn >= 40) {
         pop_drawn = now;

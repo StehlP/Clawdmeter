@@ -691,6 +691,13 @@ re-pair the same way if the keys misbehave.
 
 The LCD-4 has one user button, BOOT. Its PWR key is a hardware reset.
 
+### Choosing the screens
+
+The Device page's **Screens** tab has a switch for each screen a **Next
+screen** button steps through: the sessions, the clock, the board status, and a
+3D printer's progress and camera. The usage meters are always there. What is
+particular to a screen is set under its switch.
+
 ### Sessions screen
 
 Each Claude Code session is a planet turning around Clawd, with someone at a
@@ -712,8 +719,9 @@ terminal's Claude Code ends, or after a while without news: 30 minutes once
 done, 1 hour working, 2 hours waiting. A done one also leaves once you have seen
 it: opened from the board or in the Claude app, or on show when it finished
 (Windows for terminals), and an archived one at once. It is back as soon as it
-works again. **Project names** in the Device page's
-Display tab hides the names.
+works again. The Device page's **Screens** tab can hide the
+names, keep the ones you have seen, and write your usage in the bottom corners
+(**5H** the session, **7D** the week).
 
 ### 3D printer
 
@@ -737,7 +745,8 @@ only. An alert from Claude shows over either.
 ## The hour, the season and the day
 
 Clawd follows the calendar. **Through the year**, in the Device page's
-**Clawd** tab, has a switch for each part:
+**Clawd** tab, has a switch for the first two and the special days; the night sky
+and the season are in the **Screens** tab, under Clock:
 
 - **Morning greeting**: the first time you turn up between 6:00 and 11:00, he
   holds up a "Good morning!" sign.
@@ -774,6 +783,9 @@ seconds and preserves comments and unknown keys when saving.
 | `attention_anim` | `2m` | How long Clawd points and waves for an alert: `off`, `10s`, `30s` or `2m`. The alert itself is unchanged. Set with **Attention animation** on the Device page. |
 | `pace_marker` | `off` | `on` marks the elapsed share of each usage window on the device's bars and colours them by pace. Set with **Pace marker** on the Device page. |
 | `session_names` | `on` | `off` leaves the project names off the device's sessions screen; they are then not sent. Set with **Project names** on the Device page. |
+| `screen_sessions`, `screen_clock`, `screen_board`, `screen_print`, `screen_camera` | `on` | `off` takes that screen out of the ones Next screen steps through. Set in the Device page's Screens tab. |
+| `sessions_usage` | `off` | The usage in the bottom corners of the sessions screen: `session` (5-hour), `week` or `both`. Set in the same place. |
+| `sessions_clear_seen` | `on` | `off` keeps a finished session on the sessions screen for its half hour even once you have seen it. Set in the same place. |
 | `reset_time` | `countdown` | How the device's reset lines read: `countdown`, `time` (the time of the reset) or `both`. Set with **Reset time** on the Device page. |
 | `screensaver` | `10m` | How long the device sits quiet before Clawd's face covers the meters: `2m`, `5m`, `10m`, `30m`, or `off` for never. Set with **Screensaver** on the Device page. |
 | `tap_face` | `on` | `off` stops a tap on the meters from bringing Clawd's face up. Set with **Face on tap** on the Device page. |

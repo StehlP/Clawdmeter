@@ -8,6 +8,7 @@
 #include "ble.h"
 #include "build_info.h"
 #include "clawd_director.h"
+#include "clawd_prefs.h"
 #include "display_geometry.h"
 #include "hal/board_caps.h"
 #include "hal/power_hal.h"
@@ -316,6 +317,8 @@ void pages_home(void) {
 }
 
 static bool page_exists(Page p) {
+    static const uint8_t SCREEN[PAGE_COUNT] = { 0, SCREEN_SESSIONS, SCREEN_CLOCK, SCREEN_BOARD, SCREEN_PRINT, SCREEN_CAMERA };
+    if (p != PAGE_METERS && !(screens_get() & SCREEN[p])) return false;
     return p == PAGE_SESSIONS ? sessions_present() : p == PAGE_PRINT ? printer_present() : p == PAGE_CAMERA ? printer_has_camera() : true;
 }
 
@@ -323,7 +326,7 @@ void pages_next(void) {
     if (minimal_mode()) return;
     // The printer's two are one stop: a swipe swaps them, where there is touch.
     do page = (Page)((page + 1) % PAGE_COUNT);
-    while (!page_exists(page) || (page == PAGE_CAMERA && board_caps().has_touch));
+    while (!page_exists(page) || (page == PAGE_CAMERA && board_caps().has_touch && page_exists(PAGE_PRINT)));
     pages_rebuild();
 }
 

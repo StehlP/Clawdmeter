@@ -28,6 +28,7 @@
 #include "pair_hold.h"
 #include "pages.h"
 #include "scenery.h"
+#include "sessions_screen.h"
 #include "popup.h"
 #include "button_press.h"
 #include "sounds.h"
@@ -911,6 +912,7 @@ void loop() {
             if (usage.screensaver >= 0) screensaver_set(usage.screensaver);
             if (usage.tap_face >= 0)    tap_face_set(usage.tap_face != 0);
             if (usage.scenery >= 0)     scenery_opts_set(usage.scenery);
+            if (usage.screens >= 0)     screens_set(usage.screens);
             if (usage.rotation >= -1)     rotation_set(usage.rotation);
             if (usage.btn_primary >= 0)   button_action_set(BTN_SLOT_PRIMARY, BTN_PRESS, usage.btn_primary);
             if (usage.btn_secondary >= 0) button_action_set(BTN_SLOT_SECONDARY, BTN_PRESS, usage.btn_secondary);
@@ -921,6 +923,7 @@ void loop() {
             if (usage.has_theme) theme_set(usage.theme);
             if (usage.has_fable_color) fable_color_set(usage.fable_color);
             ui_update(&usage);
+            sessions_usage(usage);
             if (usage.ok) ui_set_unread(usage.unread);
             ui_set_resting(usage.resting);
             // A prompt (or you're back after a gap): you're at the computer,

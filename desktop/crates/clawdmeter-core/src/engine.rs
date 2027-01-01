@@ -226,6 +226,8 @@ pub struct Engine {
     /// Face on tap as the device last got it (`pk`).
     sent_pk: Option<u8>,
     sent_dc: Option<u8>,
+    /// The screens as the device last got them (`sc`).
+    sent_sc: Option<u8>,
     /// Display sleep as the device last got it (`ds`).
     sent_ds: Option<u8>,
     /// The quiet hours its last `qs`/`qe` counted down to; `None` when it
@@ -321,6 +323,7 @@ impl Engine {
             sent_ss: None,
             sent_pk: None,
             sent_dc: None,
+            sent_sc: None,
             sent_ds: None,
             sent_quiet: None,
             sent_k: None,
@@ -538,6 +541,7 @@ impl Engine {
         self.sent_ss = None;
         self.sent_pk = None;
         self.sent_dc = None;
+        self.sent_sc = None;
         self.sent_ds = None;
         self.sent_quiet = None;
         self.sent_k = None;
@@ -997,6 +1001,7 @@ impl Engine {
         let ss = self.settings.screensaver.minutes();
         let pk = u8::from(self.settings.tap_face);
         let dc = self.settings.scenery.code();
+        let sc = self.settings.screens.code();
         let ds = self.settings.display_sleep.code();
         let quiet = self.quiet_hours();
         let k = self.settings.buttons.press_codes();
@@ -1023,6 +1028,7 @@ impl Engine {
             || self.sent_ss != Some(ss)
             || self.sent_pk != Some(pk)
             || self.sent_dc != Some(dc)
+            || self.sent_sc != Some(sc)
             || self.sent_ds != Some(ds)
             || self.sent_quiet != quiet
             || self.sent_k != Some(k)
@@ -1096,6 +1102,7 @@ impl Engine {
             p.ss = Some(ss);
             p.pk = Some(pk);
             p.dc = Some(dc);
+            p.sc = Some(sc);
             p.ds = Some(ds);
             if let Some(quiet) = quiet {
                 let (begins_in, ends_in) = quiet_countdown(quiet, utc(now), host.utc_offset_secs);
@@ -1177,6 +1184,9 @@ impl Engine {
         }
         if let Some(dc) = w.payload.dc {
             self.sent_dc = Some(dc);
+        }
+        if let Some(sc) = w.payload.sc {
+            self.sent_sc = Some(sc);
         }
         if let Some(ds) = w.payload.ds {
             self.sent_ds = Some(ds);
@@ -1326,7 +1336,7 @@ mod tests {
         assert_eq!(w.kind, WriteKind::Poll);
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","tf":24,"lt":1760000000,"ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":60,"w":10,"wr":1440,"st":"allowed","acct":"pro","tf":24,"lt":1760000000,"ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"sc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         assert!(write(&mut e, T0 + 1).is_none());
     }
@@ -1348,7 +1358,7 @@ mod tests {
         let w = write(&mut e, T0).unwrap();
         assert_eq!(
             w.payload.to_json(),
-            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","tf":24,"lt":1760000000,"ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":0,"sr":-1,"w":48,"wr":1440,"st":"allowed","acct":"week","tf":24,"lt":1760000000,"ok":true,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"sc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // An account with the limit still wakes at its session reset.
         e.on_poll_results(T0 + 200, vec![(dir.clone(), Ok(reading(5)))]);
@@ -1367,7 +1377,7 @@ mod tests {
         assert_eq!(hb.kind, WriteKind::Heartbeat);
         assert_eq!(
             hb.payload.to_json(),
-            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","tf":24,"lt":1760000300,"c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
+            r#"{"s":15,"sr":55,"w":10,"wr":1435,"st":"allowed","acct":"pro","tf":24,"lt":1760000300,"c":1,"ok":true,"rp":1,"lv":3,"aa":120,"pm":0,"rt":0,"ss":10,"pk":1,"dc":31,"sc":31,"ds":0,"k1":1,"k2":2,"k3":6,"bg":"00000000000000a00000000000000b","th":"0000001f1f1efaf9f5b0aea5d97757788c5dd97757c0392b2a2a28d97757141413","fc":"9775c7"}"#
         );
         // Three misses: stale, heartbeats stop so the device's freshness lapses.
         for i in 1..=3 {
@@ -2127,6 +2137,19 @@ mod tests {
         e.on_connected();
         let p = write(&mut e, T0 + 5).unwrap().payload;
         assert_eq!((p.ss, p.pk), (Some(2), Some(0)), "resent on a reconnect");
+    }
+
+    #[test]
+    fn a_screen_switched_off_goes_out_right_away() {
+        let mut e = Engine::new(settings(""));
+        e.on_poll_results(T0, vec![(PathBuf::from("/h/.claude"), Ok(reading(15)))]);
+        assert_eq!(write(&mut e, T0).unwrap().payload.sc, Some(31));
+        e.update_settings(settings("screen_clock = off\nsessions_usage = both\n"));
+        let w = write(&mut e, T0 + 2).expect("a new setting is sent right away");
+        assert_eq!((w.kind, w.payload.sc), (WriteKind::Event, Some(125)));
+        assert!(write(&mut e, T0 + 3).is_none());
+        e.on_connected();
+        assert_eq!(write(&mut e, T0 + 4).unwrap().payload.sc, Some(125), "resent on a reconnect");
     }
 
     #[test]

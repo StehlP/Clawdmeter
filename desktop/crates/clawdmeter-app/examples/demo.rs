@@ -12,7 +12,7 @@
 //!   [--advanced] [--session idle|week] [--buttons custom] [--edit primary|secondary|pwr] [--record]
 //!   [--firmware-skipped] [--codex week|5h|listed] [--resets N] [--fable PCT] [--week PCT]
 //!   [--account-menu] [--bluetooth on|same|newer|usb-only|old] [--width PX] [--height PX]
-//!   [--tab 0..4]
+//!   [--tab 0..5]
 //! ```
 //!
 //! `--board custom` attaches a fresh USB serial adapter. Add `--flash-to
