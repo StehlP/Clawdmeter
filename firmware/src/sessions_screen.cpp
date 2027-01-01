@@ -260,17 +260,22 @@ static void desk(int x, int y, int look, int state, uint32_t t, bool cheer) {
 }
 
 // ---- A tap taken ----
-// The planet hops twice, two rings go out from it, and its name lights up.
-#define POP_MS    900
-#define POP_REACH 14                  // how far the rings go, in half squares
+// The planet swells and settles, its name and its link light up, and a light
+// runs down the link to Clawd, who starts as it gets there.
+#define POP_MS     900
+#define POP_SWELL  6                  // the most it grows, in half squares
+#define SIGNAL_AT  80                 // the light sets off
+#define SIGNAL_MS  600                // and takes this long
 static uint8_t  pop_id = 0;
 static uint32_t pop_at = 0;
 static int      pop_ms = -1;          // how far along, -1 = none
+static bool     signal_due = false;   // the light has yet to reach him
 
 static bool popping(uint8_t id) { return pop_ms >= 0 && id == pop_id; }
-static int pop_lift(void) {
-    const float u = (float)pop_ms / POP_MS;
-    return U((int)lroundf(fabsf(sinf(u * 6.2831853f)) * (u < .5f ? 7 : 3)));
+static int pop_swell(void) {
+    const float up = pop_ms < 60 ? pop_ms / 60.f : 1;
+    const int s = (int)lroundf(8 * up * expf(-pop_ms / 230.f) * cosf(pop_ms / 85.f));
+    return s > POP_SWELL ? POP_SWELL : s;
 }
 
 static void ring(int cx, int cy, int r, int thick, uint32_t hex) {
@@ -279,14 +284,6 @@ static void ring(int cx, int cy, int r, int thick, uint32_t hex) {
         if (in < 0) { box(cx, cy, -w, v, 2 * w + 1, 1, hex); continue; }
         box(cx, cy, -w, v, w - in, 1, hex);
         box(cx, cy, in + 1, v, w - in, 1, hex);
-    }
-}
-
-static void pop_rings(int cx, int cy, int q, uint32_t hex) {
-    for (int i = 0; i < 2; i++) {
-        const float u = (pop_ms - i * 220) / 600.f;
-        if (u < 0 || u >= 1) continue;
-        ring(cx, cy, q + 1 + (int)(u * (POP_REACH - 1)), u < .5f ? 2 : 1, i ? hex : 0xffffff);
     }
 }
 
@@ -396,13 +393,26 @@ static void draw_moons(bool front) {
 
 static void draw_link(const Spot& p, int state, int i) {
     const int dx = p.x - mid_x, dy = p.y - mid_y, k = U(1) ? U(1) : 1;
-    if (!sees((dx < 0 ? p.x : mid_x) - k, (dy < 0 ? p.y : mid_y) - k, (dx < 0 ? mid_x : p.x) + 2 * k,
-              (dy < 0 ? mid_y : p.y) + 2 * k)) return;
+    const bool pop = popping(list.s[i].id);
+    const int edge = pop ? 4 * k : 2 * k;
+    if (!sees((dx < 0 ? p.x : mid_x) - edge, (dy < 0 ? p.y : mid_y) - edge, (dx < 0 ? mid_x : p.x) + edge,
+              (dy < 0 ? mid_y : p.y) + edge)) return;
     // Steps of one half square along the longer way, a run at a time.
     const int steps = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) / k;
     for (int s = 0; s <= steps; s++) {
         const int x = mid_x + (steps ? dx * s / steps : 0), y = mid_y + (steps ? dy * s / steps : 0);
-        fill(x, y, x + k, y + k, LINK_HEX[state]);
+        if (pop) fill(x, y, x + 2 * k, y + 2 * k, STATE_HEX[state]);
+        else     fill(x, y, x + k, y + k, LINK_HEX[state]);
+    }
+    if (pop) {
+        // The light, from the planet to him, with a tail.
+        for (int e = 3; e >= 0; e--) {
+            const float u = (float)(pop_ms - SIGNAL_AT - e * 35) / SIGNAL_MS;
+            if (u <= 0 || u >= 1) continue;
+            const int x = p.x - (int)(dx * u), y = p.y - (int)(dy * u), r = (4 - e) * k;
+            fill(x - r, y - r, x + r, y + r, e ? STATE_HEX[state] : 0xffffff);
+        }
+        return;
     }
     if (state != SES_WORKING) return;
     for (int e = 0; e < 2; e++) {
@@ -445,13 +455,13 @@ static void draw(lv_event_t* e) {
         const int i = by_height[j], look = list.s[i].look, state = list.s[i].state;
         const Spot& s = spot[i];
         const bool pop = popping(list.s[i].id);
-        if (!sees(s.x - U(36), s.y - U(s.q + (pop ? 34 : 24)), s.x + U(36), s.y + U(s.q + (pop ? POP_REACH + 2 : 4)))) continue;
-        if (pop) pop_rings(s.x, s.y, s.q, STATE_HEX[state]);
-        const int y = s.y - (pop ? pop_lift() : 0);
-        if (state == SES_WAITING && t % 2) disc(s.x, y, s.q + 2, STATE_HEX[state]);
-        globe_draw(globe[i], s.x, y);
-        desk(s.x, y - U(s.q - 1), look, state, t, pop);
-        icon(s.x + U(s.x > W * 13 / 16 ? -20 : 14), y - U(s.q + 18), state, t);
+        const int grown = pop ? POP_SWELL + 4 : 0, q = globe[i].q;
+        if (!sees(s.x - U(36), s.y - U(s.q + 24 + grown), s.x + U(36), s.y + U(s.q + 4 + grown))) continue;
+        if (pop && pop_ms < 160) ring(s.x, s.y, q + 3, 2, 0xffffff);
+        if (state == SES_WAITING && t % 2) disc(s.x, s.y, q + 2, STATE_HEX[state]);
+        globe_draw(globe[i], s.x, s.y);
+        desk(s.x, s.y - U(q - 1), look, state, t, pop);
+        icon(s.x + U(s.x > W * 13 / 16 ? -20 : 14), s.y - U(q + 18), state, t);
     }
     const int k = text_cell();
     for (int i = 0; i < n; i++) {
@@ -515,8 +525,13 @@ static void invalidate_clawd(void) {
 
 static void invalidate_planet(const Spot& s) {
     const int wide = text_width(s.label, text_cell()) / 2 + U(7), across = U(36) > wide ? U(36) : wide;
-    lv_area_t a = { s.x - across, s.y - U(s.q + 34), s.x + across, s.y + U(s.q + POP_REACH + 4) };
+    lv_area_t a = { s.x - across, s.y - U(s.q + 34), s.x + across, s.y + U(s.q + 14) };
     lv_obj_invalidate_area(stage, &a);
+    // And the link, for the light on it.
+    const int k = U(4) + 2;
+    lv_area_t l = { (s.x < mid_x ? s.x : mid_x) - k, (s.y < mid_y ? s.y : mid_y) - k,
+                    (s.x < mid_x ? mid_x : s.x) + k, (s.y < mid_y ? mid_y : s.y) + k };
+    lv_obj_invalidate_area(stage, &l);
 }
 
 static void start(const char* name, bool single, uint32_t now) {
@@ -600,6 +615,7 @@ static void at_home(uint32_t now, bool waiting) {
     clawd.mirror = false;
     if (news_act && !once) {
         start(news_act, true, now);
+        if (strcmp(news_act, "jumping") == 0) { clawd.frame = 1; speed = 160; }   // startled: at once
         news_act = nullptr;
         return;
     }
@@ -718,7 +734,7 @@ static void pose(uint32_t now) {
         s.y = mid_y + (int)lroundf(sinf(a) * (48 + (tall - 48) * p.far) * H / 240);
         s.q = base - LESS[list.s[i].look];
         sessions_label(list.s[i], n, s.label, sizeof(s.label));
-        globe_make(&globe[i], list.s[i].look, s.q);
+        globe_make(&globe[i], list.s[i].look, s.q + (popping(list.s[i].id) ? pop_swell() : 0));
         int k = i;
         for (; k > 0 && spot[by_height[k - 1]].y > s.y; k--) by_height[k] = by_height[k - 1];
         by_height[k] = (uint8_t)i;
@@ -816,7 +832,15 @@ void sessions_tick(bool shown) {
     if (pop_ms >= 0 && now - pop_drawn >= 40) {
         pop_drawn = now;
         pop_ms = now - pop_at < POP_MS ? (int)(now - pop_at) : -1;
-        for (int i = 0; i < list.count; i++) if (list.s[i].id == pop_id) invalidate_planet(spot[i]);
+        for (int i = 0; i < list.count; i++) {
+            if (list.s[i].id != pop_id) continue;
+            globe_make(&globe[i], list.s[i].look, spot[i].q + (pop_ms < 0 ? 0 : pop_swell()));
+            invalidate_planet(spot[i]);
+        }
+        if (signal_due && now - pop_at >= SIGNAL_AT + SIGNAL_MS) {
+            signal_due = false;
+            if (stay == AT_HOME && clawd_tuning().reactions) news_act = "jumping";
+        }
     }
     // Boards without PSRAM draw it less often.
     static uint32_t glide_ms = 0;
@@ -856,5 +880,6 @@ bool sessions_tap(int x, int y) {
     pop_id = list.s[best].id;
     pop_at = millis();
     pop_ms = 0;
+    signal_due = true;
     return true;
 }

@@ -701,7 +701,7 @@ desk on it and the project's name below. The color says how it is doing:
 - **Blue**, with a check mark: it is done.
 
 Set a button to **Next screen** to get there. On a touch board, tap a planet
-(it hops, to show the tap was taken) to bring its session to the front on the computer: the session itself in the
+(it swells and sends Clawd a light, to show the tap was taken) to bring its session to the front on the computer: the session itself in the
 Claude app, or the window it runs in for a terminal (Windows). Tap the sky for
 Clawd's face. Eight planets fit; past that, "+2" counts the rest, never one
 that needs you. With no session, Clawd has the sky to himself and it says

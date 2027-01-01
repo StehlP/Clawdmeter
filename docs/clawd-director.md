@@ -510,8 +510,9 @@ every beat that brings him on elsewhere first waits for `pages_clawd_gone()`.
 | An alert or greeting | Holds up its sign for 8 s |
 
 Liveliness counts as elsewhere: with idle acts off he keeps to the laptop and
-pointing. A tapped planet hops, with two rings going out from it. Boards
-without PSRAM redraw the planets half as often. Native tests:
+pointing. A tapped planet swells and settles, and a light runs down its
+link to him: he starts when it gets there, unless a session waits. Boards without
+PSRAM redraw the planets half as often. Native tests:
 `test_sessions`, `test_director`. The simulator's control port takes
 `sessions <JSON>`.
 
