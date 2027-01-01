@@ -93,7 +93,7 @@ type SceneryRow = (&'static str, &'static str, &'static str, bool, fn(&mut Scene
 /// The Device page's settings, a group at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DeviceTab {
-    /// The clock, the meters, sleep, orientation and colours.
+    /// Sleep, orientation and colours.
     #[default]
     Display,
     /// The screens there are, and what is particular to each.
@@ -895,52 +895,6 @@ impl SettingsView {
                 let _ = me.update(cx, |v, cx| v.show_device_tab(d, cx));
             },
         )));
-        if tab == DeviceTab::Display {
-            let me = cx.entity().downgrade();
-            pane = pane.child(field(
-                t,
-                "Clock",
-                "Replaces the Usage title with a clock. Auto follows this computer's time format.",
-                segmented(
-                    t,
-                    "clock",
-                    &[
-                        (ClockMode::Off, "Off"),
-                        (ClockMode::Auto, "Auto"),
-                        (ClockMode::H12, "12 h"),
-                        (ClockMode::H24, "24 h"),
-                    ],
-                    &self.settings.clock,
-                    true,
-                    move |m, _, cx| {
-                        let _ = me.update(cx, |v, cx| {
-                            v.save(|s, _| s.clock = m);
-                            cx.notify();
-                        });
-                    },
-                ),
-            ));
-            let me = cx.entity().downgrade();
-            pane = pane.child(field(
-                t,
-                "Reset time",
-                "How the meters say when usage resets: in 4h 16m, at 4:40pm, or both. On a narrow board \
-             a line shows the time alone, or the countdown where even that doesn't fit.",
-                segmented(
-                    t,
-                    "reset-time",
-                    &ResetTime::ALL.map(|r| (r, reset_time_label(r))),
-                    &self.settings.reset_time,
-                    true,
-                    move |r, _, cx| {
-                        let _ = me.update(cx, |v, cx| {
-                            v.save(|s, _| s.reset_time = r);
-                            cx.notify();
-                        });
-                    },
-                ),
-            ));
-        }
         if tab == DeviceTab::Screens {
             pane = pane.child(self.screens_fields(t, cx));
         }
@@ -1070,19 +1024,6 @@ impl SettingsView {
                     self.time_field(t, QuietEnd::To, cx),
                 ));
             }
-            let me = cx.entity().downgrade();
-            let pace = self.settings.pace_marker;
-            pane = pane.child(field(
-                t,
-                "Pace marker",
-                "Marks how far into the session and the week you are. Bars turn amber when usage is ahead of it.",
-                toggle(t, "pace-marker", pace, true, move |_, _, cx| {
-                    let _ = me.update(cx, |v, cx| {
-                        v.save(|s, _| s.pace_marker = !pace);
-                        cx.notify();
-                    });
-                }),
-            ));
             if let Some(mut b) = board.copied() {
                 if custom {
                     // Only the live profile identifies the panel. Keep its revision
@@ -1239,146 +1180,212 @@ impl SettingsView {
         body
     }
 
-    /// The screens Next screen steps through, each with what is particular to it.
+    /// A card per screen of the board: what it looks like, its switch, and
+    /// its own settings while it is on.
     fn screens_fields(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let (now, scenery) = (self.settings.screens, self.settings.scenery);
-        let part =
-            |title: &'static str| div().w_full().flex().flex_col().gap(px(6.)).pt(px(18.)).child(subheading(t, title));
-        let switch =
-            |id: &'static str, label: &'static str, help: &'static str, on: bool, set: fn(&mut Settings, bool)| {
-                let me = cx.entity().downgrade();
-                field(
-                    t,
-                    label,
-                    help,
-                    toggle(t, id, on, true, move |_, _, cx| {
-                        let _ = me.update(cx, |v, cx| {
-                            v.save(|s, _| set(s, !on));
-                            cx.notify();
-                        });
-                    }),
-                )
-            };
+        let me = cx.entity().downgrade();
+        let flip = |id: &'static str, on: bool, set: fn(&mut Settings, bool)| {
+            let me = me.clone();
+            toggle(t, id, on, true, move |_, _, cx| {
+                let _ = me.update(cx, |v, cx| {
+                    v.save(|s, _| set(s, !on));
+                    cx.notify();
+                });
+            })
+            .into_any_element()
+        };
+        let switch = |id, label: &'static str, help: &'static str, on, set| {
+            field(t, label, help, flip(id, on, set)).into_any_element()
+        };
 
-        let mut sessions = part("Sessions").child(switch(
-            "screen-sessions",
-            "Show this screen",
-            "A planet for each Claude Code session, around Clawd.",
-            now.sessions,
-            |s, on| s.screens.sessions = on,
-        ));
-        if now.sessions {
-            let me = cx.entity().downgrade();
-            sessions = sessions
-                .child(field(
-                    t,
-                    "Usage",
-                    "Writes how much you have used, small, in the bottom corners.",
-                    segmented(
-                        t,
-                        "sessions-usage",
-                        &SessionsUsage::ALL.map(|u| (u, sessions_usage_label(u))),
-                        &now.usage,
-                        true,
-                        move |usage, _, cx| {
-                            let _ = me.update(cx, |v, cx| {
-                                v.save(|s, _| s.screens.usage = usage);
-                                cx.notify();
-                            });
-                        },
-                    ),
-                ))
-                .child(switch(
-                    "session-names",
-                    "Project names",
-                    "Writes each project's name under its planet.",
-                    self.settings.session_names,
-                    |s, on| s.session_names = on,
-                ))
-                .child(switch(
-                    "sessions-clear-seen",
-                    "Clear once seen",
-                    "A finished session leaves as soon as you have opened it. Off, it stays for half an hour.",
-                    self.settings.sessions_clear_seen,
-                    |s, on| s.sessions_clear_seen = on,
-                ));
-        }
+        let clock_choice = segmented(
+            t,
+            "clock",
+            &[(ClockMode::Off, "Off"), (ClockMode::Auto, "Auto"), (ClockMode::H12, "12 h"), (ClockMode::H24, "24 h")],
+            &self.settings.clock,
+            true,
+            {
+                let me = me.clone();
+                move |m, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.clock = m);
+                        cx.notify();
+                    });
+                }
+            },
+        );
+        let reset_choice = segmented(
+            t,
+            "reset-time",
+            &ResetTime::ALL.map(|r| (r, reset_time_label(r))),
+            &self.settings.reset_time,
+            true,
+            {
+                let me = me.clone();
+                move |r, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.reset_time = r);
+                        cx.notify();
+                    });
+                }
+            },
+        );
+        let usage_choice = segmented(
+            t,
+            "sessions-usage",
+            &SessionsUsage::ALL.map(|u| (u, sessions_usage_label(u))),
+            &now.usage,
+            true,
+            {
+                let me = me.clone();
+                move |usage, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.screens.usage = usage);
+                        cx.notify();
+                    });
+                }
+            },
+        );
+        let season_choice =
+            segmented(t, "season", &Season::ALL.map(|s| (s, season_label(s))), &scenery.season, true, {
+                let me = me.clone();
+                move |season, _, cx| {
+                    let _ = me.update(cx, |v, cx| {
+                        v.save(|s, _| s.scenery.season = season);
+                        cx.notify();
+                    });
+                }
+            });
+        // The printer's two have nothing to show without one.
+        let set_up = |id: &'static str| {
+            if self.settings.printer.is_some() {
+                return Vec::new();
+            }
+            let me = me.clone();
+            let open = button(t, id, "Set up", ButtonKind::Small, true, move |_, _, cx| {
+                let _ = me.update(cx, |v, cx| v.show_device_tab(DeviceTab::Printer, cx));
+            });
+            vec![field(t, "No printer yet", "This screen appears once your 3D printer is connected.", open)
+                .into_any_element()]
+        };
 
-        let mut clock = part("Clock").child(switch(
-            "screen-clock",
-            "Show this screen",
-            "A large clock with the date.",
-            now.clock,
-            |s, on| s.screens.clock = on,
-        ));
-        if now.clock {
-            let me = cx.entity().downgrade();
-            clock = clock
-                .child(switch(
-                    "night-sky",
-                    "Night sky",
-                    "Stars behind the clock from 22:00 to 6:00.",
-                    scenery.night_sky,
-                    |s, on| s.scenery.night_sky = on,
-                ))
-                .child(field_stacked(
-                    t,
-                    "Season",
-                    "Snow, petals, a sun or falling leaves behind the clock. Auto follows the date, in the northern \
-                     hemisphere.",
-                    div().flex().child(segmented(
-                        t,
-                        "season",
-                        &Season::ALL.map(|s| (s, season_label(s))),
-                        &scenery.season,
-                        true,
-                        move |season, _, cx| {
-                            let _ = me.update(cx, |v, cx| {
-                                v.save(|s, _| s.scenery.season = season);
-                                cx.notify();
-                            });
-                        },
-                    )),
-                ));
-        }
-
-        let board = part("Board status").child(switch(
-            "screen-board",
-            "Show this screen",
-            "The battery, Bluetooth, and the board's name and version.",
-            now.board,
-            |s, on| s.screens.board = on,
-        ));
-        let printer = part("3D printer")
-            .child(switch(
-                "screen-print",
-                "Print progress",
-                "Shown once a printer is set up in the 3D printer tab.",
-                now.print,
-                |s, on| s.screens.print = on,
-            ))
-            .child(switch(
-                "screen-camera",
-                "Camera",
-                "The printer's camera, on boards that can show it.",
-                now.camera,
-                |s, on| s.screens.camera = on,
-            ));
         div()
             .w_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .pt(px(10.))
-                    .text_size(px(13.))
-                    .text_color(t.dim)
-                    .child("A button set to Next screen steps through these. The usage meters always come first."),
-            )
-            .child(sessions)
-            .child(clock)
-            .child(board)
-            .child(printer)
+            .gap(px(12.))
+            .pt(px(8.))
+            .child(para(t, "The screens your device has. A button set to Next screen goes from one to the next, in this order."))
+            .child(screen_card(
+                t,
+                "meters",
+                "Usage",
+                "How much of your session and week is used.",
+                true,
+                div().text_size(px(12.5)).text_color(t.mute).child("Always on").into_any_element(),
+                vec![
+                    field(
+                        t,
+                        "Clock in the title",
+                        "Shows the time in place of the word Usage. Auto follows this computer's time format.",
+                        clock_choice,
+                    )
+                    .into_any_element(),
+                    field(
+                        t,
+                        "Reset time",
+                        "How long until usage resets, at what time, or both where there is room.",
+                        reset_choice,
+                    )
+                    .into_any_element(),
+                    switch(
+                        "pace-marker",
+                        "Pace marker",
+                        "Marks how far into the session and the week you are. Bars turn amber when usage is ahead of it.",
+                        self.settings.pace_marker,
+                        |s, on| s.pace_marker = on,
+                    ),
+                ],
+            ))
+            .child(screen_card(
+                t,
+                "sessions",
+                "Sessions",
+                "A planet for each Claude Code session, around Clawd. Tap one to open it here.",
+                now.sessions,
+                flip("screen-sessions", now.sessions, |s, on| s.screens.sessions = on),
+                vec![
+                    field(t, "Usage in the corners", "How much is used, small, at the bottom.", usage_choice)
+                        .into_any_element(),
+                    switch(
+                        "session-names",
+                        "Project names",
+                        "Each project's name under its planet.",
+                        self.settings.session_names,
+                        |s, on| s.session_names = on,
+                    ),
+                    switch(
+                        "sessions-clear-seen",
+                        "Clear once seen",
+                        "A finished session leaves as soon as you have opened it. Off, it stays for half an hour.",
+                        self.settings.sessions_clear_seen,
+                        |s, on| s.sessions_clear_seen = on,
+                    ),
+                ],
+            ))
+            .child(screen_card(
+                t,
+                "clock",
+                "Clock",
+                "The time in large, and the date.",
+                now.clock,
+                flip("screen-clock", now.clock, |s, on| s.screens.clock = on),
+                vec![
+                    switch(
+                        "night-sky",
+                        "Night sky",
+                        "Stars behind the clock from 22:00 to 6:00.",
+                        scenery.night_sky,
+                        |s, on| s.scenery.night_sky = on,
+                    ),
+                    field_stacked(
+                        t,
+                        "Season",
+                        "Snow, petals, a sun or falling leaves behind the clock. Auto follows the date, in the \
+                         northern hemisphere.",
+                        season_choice,
+                    )
+                    .into_any_element(),
+                ],
+            ))
+            .child(screen_card(
+                t,
+                "board",
+                "Board status",
+                "The battery, Bluetooth, and the board's name and version.",
+                now.board,
+                flip("screen-board", now.board, |s, on| s.screens.board = on),
+                Vec::new(),
+            ))
+            .child(screen_card(
+                t,
+                "print",
+                "Print progress",
+                "Your 3D printer's progress, time left and temperatures.",
+                now.print,
+                flip("screen-print", now.print, |s, on| s.screens.print = on),
+                set_up("print-set-up"),
+            ))
+            .child(screen_card(
+                t,
+                "camera",
+                "Printer camera",
+                "The print, live. With a touchscreen, swipe from Print progress to reach it.",
+                now.camera,
+                flip("screen-camera", now.camera, |s, on| s.screens.camera = on),
+                set_up("camera-set-up"),
+            ))
     }
 
     /// The board's colours: a card per preset, each a small preview in its
@@ -3634,6 +3641,51 @@ fn screensaver_label(a: ScreensaverAfter) -> &'static str {
     }
 }
 
+/// A screen of the board in the Screens tab: its picture, name and switch,
+/// then its settings, which go with it when it's off.
+fn screen_card(
+    t: &Theme,
+    picture: &'static str,
+    name: &'static str,
+    help: &'static str,
+    on: bool,
+    control: gpui::AnyElement,
+    settings: Vec<gpui::AnyElement>,
+) -> impl IntoElement {
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(px(16.))
+        .child(
+            img(SharedString::from(format!("screens/{picture}.png")))
+                .size(px(92.))
+                .flex_shrink_0()
+                .rounded(px(R_M))
+                .when(!on, |d| d.opacity(0.35)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(4.))
+                .child(div().text_size(px(16.)).text_color(if on { t.text } else { t.mute }).child(name))
+                .child(div().text_size(px(12.5)).text_color(t.mute).child(help)),
+        )
+        .child(div().flex_shrink_0().child(control));
+    card(t).w_full().child(head).when(on && !settings.is_empty(), |d| {
+        // The last row's line falls outside.
+        d.child(
+            div()
+                .border_t_1()
+                .border_color(t.line)
+                .overflow_hidden()
+                .child(div().flex().flex_col().mb(px(-2.)).children(settings)),
+        )
+    })
+}
+
 fn sessions_usage_label(u: SessionsUsage) -> &'static str {
     match u {
         SessionsUsage::Off => "Off",
@@ -3890,12 +3942,11 @@ mod tests {
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("attention_anim = off"));
         click(cx, "attention-anim-2"); // 30 s
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("attention_anim = 30s"));
-        click(cx, "device-tab-0");
+        click(cx, "device-tab-1");
         click(cx, "pace-marker");
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("pace_marker = on"));
         click(cx, "reset-time-2"); // Both
         assert!(std::fs::read_to_string(&paths.config_file).unwrap().contains("reset_time = both"));
-        click(cx, "device-tab-1");
         click(cx, "sessions-usage-3"); // Both
         click(cx, "sessions-clear-seen");
         click(cx, "season-2"); // Winter

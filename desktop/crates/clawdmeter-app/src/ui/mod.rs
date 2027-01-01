@@ -61,6 +61,19 @@ macro_rules! bundled {
     };
 }
 
+/// A screen of the board as the simulator draws it, for its card in the
+/// Device page.
+macro_rules! screens {
+    ($($name:literal),* $(,)?) => {
+        &[$((
+            concat!("screens/", $name, ".png"),
+            include_bytes!(concat!("../../assets/screens/", $name, ".png")),
+        ),)*]
+    };
+}
+
+const SCREENS: &[(&str, &[u8])] = screens!["meters", "sessions", "clock", "board", "print", "camera"];
+
 const ASSETS: &[(&str, &[u8])] = bundled![
     "boards": [
         "diy_esp32",
@@ -147,7 +160,7 @@ const ASSETS: &[(&str, &[u8])] = bundled![
 impl Assets {
     /// The bytes of a bundled asset.
     pub fn get(path: &str) -> Option<&'static [u8]> {
-        ASSETS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)
+        ASSETS.iter().chain(SCREENS).find(|(p, _)| *p == path).map(|(_, b)| *b)
     }
 }
 
@@ -157,7 +170,12 @@ impl AssetSource for Assets {
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(ASSETS.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| SharedString::from(*p)).collect())
+        Ok(ASSETS
+            .iter()
+            .chain(SCREENS)
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
     }
 }
 

@@ -240,7 +240,8 @@ is faked behind `FlashHardware`.
   reset goes as `so`/`wo`, the minutes the clock moves), `screensaver`
   (`off`/`2m`/`5m`/`10m`/`30m`, default `10m`, sent as `ss` minutes) and
   `tap_face` (default on, sent as `pk`), both on the Device page (its
-  settings are grouped in tabs, `settings::DeviceTab`),
+  settings are grouped in tabs, `settings::DeviceTab`; Screens has a card per
+  screen, with a simulator picture from `assets/screens/`),
   `greeting`, `evenings`, `night_sky`, `special_days` (default on) and
   `season` (`auto` by default), sent together as `dc` (`config::Scenery`),
   `screen_sessions`, `screen_clock`, `screen_board`, `screen_print`,

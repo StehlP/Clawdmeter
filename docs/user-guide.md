@@ -693,10 +693,11 @@ The LCD-4 has one user button, BOOT. Its PWR key is a hardware reset.
 
 ### Choosing the screens
 
-The Device page's **Screens** tab has a switch for each screen a **Next
-screen** button steps through: the sessions, the clock, the board status, and a
-3D printer's progress and camera. The usage meters are always there. What is
-particular to a screen is set under its switch.
+The Device page's **Screens** tab has a card for each screen, in the order a
+**Next screen** button goes through them: the usage meters (always on), the
+sessions, the clock, the board status, and a 3D printer's progress and camera.
+A card has the screen's picture, its switch and its own settings, which are
+hidden while it's off.
 
 ### Sessions screen
 
